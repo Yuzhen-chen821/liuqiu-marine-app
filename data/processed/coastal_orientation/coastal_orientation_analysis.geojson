@@ -1,0 +1,222 @@
+{
+  "type": "FeatureCollection",
+  "name": "liuqiu_coastal_orientation_analysis",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "layer": "attraction",
+        "id": "Attraction_A15010400H_000461",
+        "name": "花瓶岩"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.3808,
+          22.35566
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "layer": "attraction",
+        "id": "Attraction_A15010400H_000432",
+        "name": "美人洞"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.3732,
+          22.35379
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "layer": "attraction",
+        "id": "Attraction_A15010400H_000469",
+        "name": "蛤板灣沙灘"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.3602,
+          22.33456
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "layer": "attraction",
+        "id": "Attraction_A15010400H_000490",
+        "name": "中澳沙灘"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.3876,
+          22.35093
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "layer": "attraction",
+        "id": "Attraction_A15010400H_000487",
+        "name": "大寮(大福)漁港"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.374,
+          22.33444
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "layer": "attraction",
+        "id": "Attraction_A15010400H_000475",
+        "name": "厚石裙礁"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.3612,
+          22.32275
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "layer": "100m_window_sea_normal",
+        "name": "花瓶岩",
+        "arrow_length_display_m": 220.0
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.38068288932203,
+            22.355498786078467
+          ],
+          [
+            120.38183262549784,
+            22.357173224793186
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "layer": "100m_window_sea_normal",
+        "name": "美人洞",
+        "arrow_length_display_m": 220.0
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.37322118139903,
+            22.35372200332865
+          ],
+          [
+            120.37248851590158,
+            22.355588282278095
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "layer": "100m_window_sea_normal",
+        "name": "蛤板灣沙灘",
+        "arrow_length_display_m": 220.0
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.36018515464158,
+            22.334575083712746
+          ],
+          [
+            120.35856273267518,
+            22.335867097984067
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "layer": "100m_window_sea_normal",
+        "name": "中澳沙灘",
+        "arrow_length_display_m": 220.0
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.38764370762755,
+            22.351036794067817
+          ],
+          [
+            120.38845070036582,
+            22.352876354121086
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "layer": "100m_window_sea_normal",
+        "name": "大寮(大福)漁港",
+        "arrow_length_display_m": 220.0
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.37469925047519,
+            22.33319374065487
+          ],
+          [
+            120.37568746540994,
+            22.33143242168616
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "layer": "100m_window_sea_normal",
+        "name": "厚石裙礁",
+        "arrow_length_display_m": 220.0
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.3612047233203,
+            22.322699110987536
+          ],
+          [
+            120.36191094974403,
+            22.320824084539538
+          ]
+        ]
+      }
+    }
+  ]
+}

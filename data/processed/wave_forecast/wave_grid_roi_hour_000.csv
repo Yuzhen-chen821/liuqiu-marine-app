@@ -1,0 +1,5 @@
+﻿longitude,latitude,wave_height_m,wave_period_s,wave_direction_deg,forecast_time,forecast_hour,grid_resolution_deg,source_crs_declared,distance_crs_assumption
+120.3,22.3,0.7,4.2,331.0,2026-12-25T08:00:00+08:00,0,0.1x0.1度,未在 XML metadata 指定,EPSG:4326/WGS84 經緯度假設
+120.3,22.4,0.6,3.8,325.0,2026-12-25T08:00:00+08:00,0,0.1x0.1度,未在 XML metadata 指定,EPSG:4326/WGS84 經緯度假設
+120.4,22.3,0.4,4.2,314.0,2026-12-25T08:00:00+08:00,0,0.1x0.1度,未在 XML metadata 指定,EPSG:4326/WGS84 經緯度假設
+120.4,22.4,0.3,3.8,310.0,2026-12-25T08:00:00+08:00,0,0.1x0.1度,未在 XML metadata 指定,EPSG:4326/WGS84 經緯度假設

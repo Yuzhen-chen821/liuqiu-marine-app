@@ -1,6 +1,6 @@
 # 小琉球海象與海岸遊憩安全監控平台
 
-目前版本：**V2.2.3**。本專案使用 Solara、Leafmap（ipyleaflet 後端）與 Python，提供即時海象、海岸遊憩地圖、潮汐預報及長浪監測四個頁面。平台展示觀測資料與位置，不提供安全分級或下水建議。
+目前開發版本：**V3.3（桌面瀏覽器初步驗收完成）**。使用者回報桌面版已完成初步驗收；手機版與逐項互動驗證仍待完成。本專案使用 Solara、Leafmap（ipyleaflet 後端）與 Python，提供即時海象、海岸遊憩地圖、潮汐預報、長浪監測及空間分析頁面。平台展示觀測資料與位置，不提供安全分級或下水建議。
 
 ## 本機啟動
 
@@ -22,6 +22,7 @@ $env:TDX_WAVE_WATCH_URL = "https://tdx.transportdata.tw/api/cwa/api/v1/MED/produ
 - **海岸遊憩地圖**：六個景點、CWA 小琉球浮標 46714D、珊瑚監測點與 TDX 長浪監測點；圖層可切換。
 - **潮汐預報**：中央氣象署 F-A0021-001 琉球鄉預報事件。
 - **長浪監測**：TDX Wave Watch ZIP/KMZ/KML 解析結果及來源文字狀態。
+- **空間分析**：保留 V3.0 景點至浮標距離排序與 1／2／3 公里累積環域；V3.3 另顯示 2019 行政區面外環代理朝向、CWA 共用快取波浪來向、自訂角度情境及探索性幾何阻隔結果。距離、方位差及幾何相交都不是安全判斷。
 
 | 資料 | 來源 | 程式快取 |
 |---|---|---|
@@ -33,12 +34,12 @@ $env:TDX_WAVE_WATCH_URL = "https://tdx.transportdata.tw/api/cwa/api/v1/MED/produ
 
 TDX 描述中的原始狀態文字照原文呈現。查無資料、API 失敗或資料過期不代表沒有警示或安全。浮標觀測不等同岸際狀況，也不能單獨判斷下水安全。
 
-資料來源與驗證紀錄見 `reports/`，包括 `data_sources.md`、`data_validation_v3.md`、`marine_api_validation.md`、`v22_api_validation.md`、`ui_validation_v222.md` 及 `wave_watch_validation.md`。
+資料來源與驗證紀錄見 `reports/`。V3.1–V3.3 調查及驗收文件為 `v31_wave_grid_validation.md`、`v31_high_resolution_sources.md`、`v31_coastal_forecast_validation.md`、`v31_marine_spatial_sources.md`、`v32_coastal_orientation_validation.md`、`v33_wave_orientation_validation.md`。其他版本文件包含景點資料驗證、API 與 UI 驗證報告。
 
 ## 驗證
 
 ```powershell
-& .\.venv\Scripts\python.exe -m py_compile app.py services\marine_api.py services\tide_api.py services\wave_watch_api.py tests\test_marine_service.py tests\test_tide_service.py tests\test_wave_watch_api.py tests\test_wave_watch_service.py
+& .\.venv\Scripts\python.exe -m compileall -q app.py services tests scripts
 & .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
@@ -51,3 +52,11 @@ V2.2.3 實際結果：Python 3.12.10 編譯通過，37 項單元測試通過。�
 環域使用 `covers`，Buffer 邊界上的點計入環域；累積環域與互斥距離組分開列示。1、2、3 公里是研究分析尺度，不是官方監測範圍或安全界線。距離是投影平面直線距離，不代表航線、步行距離或安全程度。
 
 空間分析使用專題環境既有 GeoPandas、pyproj、Shapely；未新增依賴。方法、實際距離與驗證限制見 `reports/spatial_analysis_v3_validation.md`。V3.0 尚待本機瀏覽器驗收。
+
+## V3.3 介面與海岸朝向
+
+空間分析頁將波向模式、景點選擇、海岸取樣尺度及圖層控制集中在地圖上方；桌面版地圖與所選景點摘要並排，距離排序表和海岸朝向／波向比較表放在下方全寬區域。初始地圖以小琉球為中心並預留 3 公里環域視野。海岸向海法線使用綠色實線，波浪來向使用洋紅觀測虛線（模擬時為紫色虛線），景點至浮標距離使用橘色點線。
+
+觀測模式只讀取既有 CWA 海象快取；自訂波向滑桿只重新計算幾何，不呼叫 API。詳細方法與限制可在頁面展開。使用者已回報桌面瀏覽器初步驗收完成；本次沒有逐項瀏覽器操作或截圖。手機排版、水平溢出、真實多人使用，以及完整互動項目仍待驗證，詳見 `reports/v33_wave_orientation_validation.md`。
+
+V3.3 最終介面調整後，使用 Python 3.12.10 執行 `compileall` 通過、`app` 匯入成功，54 項單元測試全數通過；`git diff --check` 沒有 patch 格式錯誤。上述結果不涵蓋瀏覽器、完整地圖初始範圍、手機溢出或互動視覺驗收。

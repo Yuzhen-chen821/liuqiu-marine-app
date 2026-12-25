@@ -8,10 +8,11 @@ from zoneinfo import ZoneInfo
 import solara
 from ipyleaflet import DrawControl, FullScreenControl, GeoJSON, LayersControl, ScaleControl, TileLayer, WidgetControl
 from leafmap.leafmap import Map as LeafmapMap
-from services.marine_api import get_marine_data
+from services.marine_api import TTL_SECONDS as MARINE_CACHE_TTL_SECONDS, get_marine_data
 from services.tide_api import get_tide_data, upcoming_events
 from services.wave_watch_api import API_URL_DEFAULT as WAVE_WATCH_API_URL, get_wave_watch_data
 from services.spatial_analysis import analyze_spatial_data
+from services import wave_orientation
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data" / "processed"
@@ -123,10 +124,14 @@ def tide_chart_svg(events, now=None):
     return "".join(parts)
 
 
-def create_map(feature):
+def create_map(feature, *, center=None, zoom=None):
     base = TileLayer(url=BASEMAP_URL, name="國土測繪中心通用電子地圖", attribution=BASEMAP_ATTRIBUTION)
     props = feature["properties"]
-    map_widget = LeafmapMap(center=(props["latitude"], props["longitude"]), zoom=14, basemap=base)
+    map_widget = LeafmapMap(
+        center=center or (props["latitude"], props["longitude"]),
+        zoom=zoom if zoom is not None else 14,
+        basemap=base,
+    )
     map_widget.layout.width = "100%"
     map_widget.layout.min_width = "0px"
     map_widget.layout.max_width = "100%"
@@ -349,13 +354,32 @@ def WaveWatchTab(snapshot, set_snapshot):
 
 @solara.component
 def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buffers,
-                       show_distance_line, set_show_distance_line):
+                       show_distance_line, set_show_distance_line, marine_snapshot,
+                       wave_mode, set_wave_mode, simulated_wave_direction, set_simulated_wave_direction,
+                       coastal_scale, set_coastal_scale, show_coastal_orientation, set_show_coastal_orientation):
     rows = SPATIAL_ANALYSIS["rows"]
     selected = next((row for row in rows if row["id"] == selected_id), rows[0])
     selected_feature = ATTRACTION_BY_ID[selected["id"]]
     summary = SPATIAL_ANALYSIS["summary"]
     options = [{"title": row["name"], "value": row["id"]} for row in rows]
-    map_widget = create_map(selected_feature)
+    map_widget = create_map(selected_feature, center=(22.32293, 120.37777), zoom=10)
+
+    observation = wave_orientation.marine_snapshot_direction(
+        marine_snapshot, ttl_seconds=MARINE_CACHE_TTL_SECONDS
+    )
+    is_simulation = wave_mode == "simulation"
+    chosen_direction = (
+        wave_orientation.normalize_bearing(simulated_wave_direction)
+        if is_simulation else observation["direction_deg"]
+    )
+    direction_label = "自訂波向模擬" if is_simulation else "中央氣象署浮標波浪來向"
+    direction_status = (
+        "假設情境（非觀測資料；未呼叫 API）"
+        if is_simulation else observation["status"]
+    )
+    direction_text = "暫無資料" if chosen_direction is None else f"{chosen_direction:.0f}°"
+    orientation = wave_orientation.analyze_wave_orientation(chosen_direction, coastal_scale)
+    coast_points, normal_lines = wave_orientation.coastal_orientation_feature_collections(orientation)
 
     if show_buffers:
         buffer_colors = {1000: "#2f9e62", 2000: "#d68a00", 3000: "#744fc6"}
@@ -367,16 +391,31 @@ def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buff
                 name=f"浮標 {radius // 1000} 公里累積環域",
                 style={"color": color, "weight": 2, "fillColor": color, "fillOpacity": 0.09},
             ))
-    if show_distance_line:
-        line_feature = next(feature for feature in SPATIAL_ANALYSIS["distance_lines"]["features"]
-                            if feature["properties"]["id"] == selected["id"])
+
+    if show_coastal_orientation:
         map_widget.add(GeoJSON(
-            data={"type": "FeatureCollection", "features": [line_feature]},
-            name=f"{selected['name']}至浮標直線",
-            style={"color": "#d23b76", "weight": 3, "dashArray": "6,5"},
+            data=wave_orientation.STATIC_ORIENTATION["land_geojson"],
+            name="2019 琉球鄉行政區面代理",
+            style={"color": "#647c61", "weight": 1, "fillColor": "#dce9df", "fillOpacity": 0.12},
+        ))
+        map_widget.add(GeoJSON(
+            data=wave_orientation.STATIC_ORIENTATION["boundary_geojson"],
+            name="行政區外環（代理岸線）",
+            style={"color": "#155e75", "weight": 2.2},
         ))
 
-    def select_map_feature(**kwargs):
+    if show_distance_line:
+        line_feature = next(
+            feature for feature in SPATIAL_ANALYSIS["distance_lines"]["features"]
+            if feature["properties"]["id"] == selected["id"]
+        )
+        map_widget.add(GeoJSON(
+            data={"type": "FeatureCollection", "features": [line_feature]},
+            name=f"{selected['name']}至浮標距離（橘色點線）",
+            style={"color": "#d68a00", "weight": 3, "dashArray": "2,7"},
+        ))
+
+    def select_spatial_feature(**kwargs):
         clicked_id = (kwargs.get("feature") or {}).get("properties", {}).get("id")
         if clicked_id in ATTRACTION_BY_ID:
             set_selected_id(clicked_id)
@@ -385,73 +424,202 @@ def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buff
         data=ATTRACTIONS,
         name="海岸遊憩景點",
         point_style=marker_style("#1687d9", 9),
-        on_click=select_map_feature,
+        on_click=select_spatial_feature,
     ))
-    map_widget.add(GeoJSON(data=STATIONS, name="CWA 小琉球浮標 46714D", point_style=marker_style("#f28c28", 11)))
+    map_widget.add(GeoJSON(
+        data=STATIONS,
+        name="CWA 小琉球浮標 46714D",
+        point_style=marker_style("#f28c28", 11),
+    ))
 
-    with solara.Div(classes=["spatial-layout"]):
-        with solara.Div(classes=["panel-card", "spatial-map-panel"]):
-            solara.Markdown("### 景點與小琉球浮標空間關係")
+    if show_coastal_orientation:
+        map_widget.add(GeoJSON(
+            data=coast_points,
+            name=f"最近代理岸線位置（{coastal_scale} m）",
+            point_style=marker_style("#008f68", 6),
+            on_click=select_spatial_feature,
+        ))
+        map_widget.add(GeoJSON(
+            data=normal_lines,
+            name=f"海岸向海法線（綠色實線，{coastal_scale} m）",
+            style={"color": "#008f68", "weight": 5, "opacity": 1},
+            on_click=select_spatial_feature,
+        ))
+        buoy = STATIONS["features"][0]["geometry"]["coordinates"]
+        wave_arrow = wave_orientation.direction_feature_collection(
+            buoy[0], buoy[1], chosen_direction,
+            mode="simulation" if is_simulation else "observation",
+        )
+        if wave_arrow["features"]:
+            wave_color = "#7041b8" if is_simulation else "#c51b8a"
+            map_widget.add(GeoJSON(
+                data=wave_arrow,
+                name=f"波浪來向 {direction_text}（指向波源）",
+                style={"color": wave_color, "weight": 6, "opacity": 1, "dashArray": "8,6"},
+            ))
+
+    distance_table = [
+        "<div class='table-wrap'><table class='event-table distance-table'><thead><tr>"
+        "<th>景點（由近至遠）</th><th>公尺</th><th>公里</th>"
+        "<th>≤1 km</th><th>≤2 km</th><th>≤3 km</th></tr></thead><tbody>"
+    ]
+    for row in rows:
+        selected_mark = " class='selected-distance-row'" if row["id"] == selected_id else ""
+        distance_table.append(
+            f"<tr{selected_mark}><td>{escape(row['name'])}</td><td>{row['distance_m']:.2f}</td>"
+            f"<td>{row['distance_km']:.3f}</td><td>{'是' if row['within_1km'] else '否'}</td>"
+            f"<td>{'是' if row['within_2km'] else '否'}</td><td>{'是' if row['within_3km'] else '否'}</td></tr>"
+        )
+    distance_table.append("</tbody></table></div>")
+
+    angle_table = [
+        "<div class='table-wrap'><table class='event-table distance-table'><thead><tr>"
+        "<th>景點（夾角由小至大）</th><th>代理岸線距離 m</th><th>海岸向海方位°</th>"
+        "<th>波浪來向°</th><th>最小夾角°</th><th>探索性幾何阻隔</th></tr></thead><tbody>"
+    ]
+    selected_angle = next(row for row in orientation["rows"] if row["id"] == selected["id"])
+    for row in orientation["rows"]:
+        selected_mark = " class='selected-distance-row'" if row["id"] == selected_id else ""
+        normal_text = "暫無資料" if row["sea_normal_true_bearing_deg"] is None else f"{row['sea_normal_true_bearing_deg']:.1f}°"
+        wave_text = "暫無資料" if row["wave_from_true_bearing_deg"] is None else f"{row['wave_from_true_bearing_deg']:.1f}°"
+        angle_text = "暫無資料" if row["angular_difference_deg"] is None else f"{row['angular_difference_deg']:.1f}°"
+        if row["geometry_blocked"] is None:
+            blocked_text = "未判定"
+        elif row["geometry_blocked"]:
+            blocked_text = f"有（內部交長 {row['interior_intersection_m']:.0f} m）"
+        else:
+            blocked_text = "未超過交長門檻"
+        angle_table.append(
+            f"<tr{selected_mark}><td>{escape(row['name'])}</td><td>{row['distance_to_proxy_m']:.1f}</td>"
+            f"<td>{normal_text}</td><td>{wave_text}</td><td>{angle_text}</td><td>{blocked_text}</td></tr>"
+        )
+    angle_table.append("</tbody></table></div>")
+
+    if is_simulation:
+        observation_text = "自訂情境；不是觀測或預報，滑桿調整不呼叫 API。"
+    else:
+        observation_text = (
+            f"浮標觀測時間：{event_time(observation.get('observed_at'))}；"
+            f"API 最後成功擷取：{event_time(observation.get('last_successful_fetch_at'))}。"
+        )
+
+    detail_html = (
+        "<details class='method-details'><summary>詳細研究方法與資料限制</summary>"
+        "<p>景點來源為交通部觀光署、浮標來源為中央氣象署 46714D，底圖由內政部國土測繪中心提供。"
+        "海岸朝向使用 2019-06 內政部 TOWN_MOI_1080617 琉球鄉行政區面外環代理，並非實測岸線。"
+        "WGS 84（EPSG:4326）轉至 TWD97 TM2（EPSG:3826）做公尺分析。</p>"
+        "<p>波向是 CWA 定義的波浪來向：真北 0°、順時針增加；夾角為 0–180° 最小夾角。"
+        f"大福漁港距行政區面外環代理約 {selected_angle['distance_to_proxy_m']:.1f} m，港口形狀與行政區界可能造成偏差，"
+        "代理距離不能當作真實岸際距離。</p>"
+        "<p>探索性幾何阻隔由代理岸線沿波浪來向朝波源延伸 5,000 m，起點偏移 5 m，"
+        "陸地面向內縮 5 m，射線內部交長大於 10 m 才列為相交。這不模擬波浪折射、繞射、淺化、礁盤、潮位或流場。"
+        "1、2、3 km 是研究尺度，不是官方監測或安全範圍；角度及幾何結果不表示浪況、適遊性或下水安全。</p>"
+        f"<p>資料來源：<a href='{escape(SPATIAL_ANALYSIS['source_urls']['attractions'][0])}'>交通部觀光署</a>；"
+        f"<a href='{escape(SPATIAL_ANALYSIS['source_urls']['station'])}'>中央氣象署</a>；"
+        "<a href='https://data.gov.tw/dataset/7441'>內政部鄉鎮市區界資料</a>。</p></details>"
+    )
+
+    with solara.Div(classes=["spatial-page"]):
+        with solara.Div(classes=["panel-card", "spatial-controls"]):
+            solara.Markdown("### 空間分析控制")
+            with solara.Div(classes=["spatial-control-grid"]):
+                solara.Select(
+                    label="波向資料模式", value=wave_mode,
+                    values=[{"title": "即時觀測（CWA 快取）", "value": "observation"},
+                            {"title": "自訂波向模擬", "value": "simulation"}],
+                    on_value=set_wave_mode,
+                )
+                solara.Select(
+                    label="選擇景點", value=selected_id,
+                    values=options, on_value=set_selected_id,
+                )
+                solara.Select(
+                    label="海岸取樣尺度", value=coastal_scale,
+                    values=[{"title": "50 m", "value": 50},
+                            {"title": "100 m", "value": 100},
+                            {"title": "200 m", "value": 200}],
+                    on_value=set_coastal_scale,
+                )
+                if is_simulation:
+                    solara.SliderInt(
+                        label="假設波浪來向（真北 0°，順時針）",
+                        value=simulated_wave_direction, min=0, max=360, step=1,
+                        on_value=set_simulated_wave_direction, thumb_label="always",
+                    )
+                else:
+                    solara.Markdown(
+                        f"**CWA 波浪來向：** {direction_text}｜{escape(direction_status)}<br/>"
+                        f"{observation_text}"
+                    )
             with solara.Div(classes=["layer-controls"]):
                 solara.Checkbox(label="顯示 1／2／3 公里累積環域", value=show_buffers, on_value=set_show_buffers)
-                solara.Checkbox(label="顯示所選景點至浮標連線", value=show_distance_line, on_value=set_show_distance_line)
-            solara.display(map_widget)
+                solara.Checkbox(label="顯示所選景點至浮標距離線", value=show_distance_line, on_value=set_show_distance_line)
+                solara.Checkbox(label="顯示代理海岸朝向圖層", value=show_coastal_orientation, on_value=set_show_coastal_orientation)
+            if is_simulation:
+                solara.Markdown("自訂波向為假設情境，不是觀測或預報；調整滑桿不會呼叫 API。")
+
+        with solara.Div(classes=["spatial-layout"]):
+            with solara.Div(classes=["panel-card", "spatial-map-panel"]):
+                solara.Markdown("### 小琉球景點、代理岸線與浮標")
+                solara.display(map_widget)
+                solara.Markdown(
+                    "**圖例**　<span class='legend-item'><i class='legend-line legend-wave'></i>波浪來向（指向波源；模擬改紫色）</span>　"
+                    "<span class='legend-item'><i class='legend-line legend-normal'></i>代理海岸向海方向</span>　"
+                    "<span class='legend-item'><i class='legend-line legend-distance'></i>景點至浮標距離</span><br/>"
+                    "藍點：海岸景點；橘點：CWA 浮標；綠點：最近代理岸線。環域：綠 1 km、橘 2 km、紫 3 km（累積）。"
+                )
+                solara.Markdown(
+                    "**提醒：** 海岸朝向是 2019 行政區面外環代理；大福漁港代理岸線距離偏大，約 155.7 m。"
+                    "角度與幾何結果不代表實際浪況或安全程度。"
+                )
+            with solara.Div(classes=["panel-card", "spatial-info-panel"]):
+                solara.Markdown("### 所選景點摘要")
+                summary_lines = [
+                    f"**景點：** {escape(selected['name'])}",
+                    f"**至浮標直線距離：** {selected['distance_m']:.2f} m（{selected['distance_km']:.3f} km）",
+                    f"**累積環域：** 1 km {'是' if selected['within_1km'] else '否'}、2 km {'是' if selected['within_2km'] else '否'}、3 km {'是' if selected['within_3km'] else '否'}",
+                    f"**互斥距離組：** {escape(selected['exclusive_band'])}",
+                    f"**代理岸線距離：** {selected_angle['distance_to_proxy_m']:.1f} m",
+                    f"**向海法線：** {'暫無資料' if selected_angle['sea_normal_true_bearing_deg'] is None else format(selected_angle['sea_normal_true_bearing_deg'], '.1f') + '°'}",
+                    f"**與波向最小夾角：** {'暫無資料' if selected_angle['angular_difference_deg'] is None else format(selected_angle['angular_difference_deg'], '.1f') + '°'}",
+                    f"**資料狀態：** {escape(direction_status)}",
+                ]
+                solara.Markdown("<br/>".join(summary_lines))
+                solara.Markdown("距離或方向關係不代表景點安全或適合下水。")
+        with solara.Div(classes=["panel-card", "spatial-results"]):
+            solara.Markdown("### 景點至浮標距離排序")
             solara.Markdown(
-                "**環域顏色：** 綠 1 km、橘 2 km、紫 3 km；皆為由浮標向外累積的 Buffer。"
-                "距離尺度是研究設定，不是官方監測或安全範圍。"
-            )
-        with solara.Div(classes=["panel-card", "spatial-info-panel"]):
-            solara.Markdown("### 距離分析")
-            solara.Select(label="選擇景點", value=selected_id, values=options, on_value=set_selected_id)
-            solara.Markdown(
-                "<div class='summary-grid spatial-summary'>"
+                "<div class='summary-grid spatial-distance-summary'>"
                 f"<div class='summary-card'>景點數<strong>{summary['attraction_count']}</strong></div>"
                 f"<div class='summary-card'>最近<strong>{summary['minimum_distance_m']:.1f} m</strong></div>"
                 f"<div class='summary-card'>平均<strong>{summary['mean_distance_m']:.1f} m</strong></div>"
                 f"<div class='summary-card'>最遠<strong>{summary['maximum_distance_m']:.1f} m</strong></div>"
-                f"<div class='summary-card'>位於 1 km 內<strong>{summary['within_1km_count']}</strong></div>"
-                f"<div class='summary-card'>位於 2 km 內<strong>{summary['within_2km_count']}</strong></div>"
-                f"<div class='summary-card'>位於 3 km 內<strong>{summary['within_3km_count']}</strong></div>"
+                f"<div class='summary-card'>≤1 km<strong>{summary['within_1km_count']}</strong></div>"
+                f"<div class='summary-card'>≤2 km<strong>{summary['within_2km_count']}</strong></div>"
+                f"<div class='summary-card'>≤3 km<strong>{summary['within_3km_count']}</strong></div>"
                 "</div>"
             )
+            solara.Markdown("".join(distance_table))
             solara.Markdown(
-                f"**所選景點：** {escape(selected['name'])}  \n"
-                f"**距離浮標：** {selected['distance_m']:.2f} m（{selected['distance_km']:.3f} km）  \n"
-                f"**累積環域：** 1 km {'是' if selected['within_1km'] else '否'}、"
-                f"2 km {'是' if selected['within_2km'] else '否'}、3 km {'是' if selected['within_3km'] else '否'}  \n"
-                f"**互斥距離組：** {escape(selected['exclusive_band'])}"
+                f"**景點數：** {summary['attraction_count']}　"
+                f"**平均距離：** {summary['mean_distance_m']:.1f} m　"
+                f"**距離組筆數：** 0–1 km {summary['exclusive_band_counts']['0–1 km（含 1 km 邊界）']}；"
+                f">1–2 km {summary['exclusive_band_counts']['>1–2 km（含 2 km 邊界）']}；"
+                f">2–3 km {summary['exclusive_band_counts']['>2–3 km（含 3 km 邊界）']}；"
+                f">3 km {summary['exclusive_band_counts']['>3 km']}。"
             )
-            table = ["<div class='table-wrap'><table class='event-table distance-table'><thead><tr><th>景點（由近至遠）</th><th>公尺</th><th>公里</th><th>≤1 km</th><th>≤2 km</th><th>≤3 km</th></tr></thead><tbody>"]
-            for row in rows:
-                name = escape(row["name"])
-                selected_mark = " class='selected-distance-row'" if row["id"] == selected_id else ""
-                table.append(
-                    f"<tr{selected_mark}><td>{name}</td><td>{row['distance_m']:.2f}</td><td>{row['distance_km']:.3f}</td>"
-                    f"<td>{'是' if row['within_1km'] else '否'}</td><td>{'是' if row['within_2km'] else '否'}</td>"
-                    f"<td>{'是' if row['within_3km'] else '否'}</td></tr>"
-                )
-            table.append("</tbody></table></div>")
-            solara.Markdown("".join(table))
-            band_counts = summary["exclusive_band_counts"]
+        with solara.Div(classes=["panel-card", "spatial-results"]):
+            solara.Markdown("### 海岸朝向與波浪來向比較")
             solara.Markdown(
-                "**互斥距離組筆數：** "
-                f"0–1 km：{band_counts['0–1 km（含 1 km 邊界）']}；"
-                f">1–2 km：{band_counts['>1–2 km（含 2 km 邊界）']}；"
-                f">2–3 km：{band_counts['>2–3 km（含 3 km 邊界）']}；"
-                f">3 km：{band_counts['>3 km']}。"
+                f"**波向：** {direction_text}（{escape(direction_label)}）　"
+                f"**{escape(direction_status)}**　**取樣尺度：** {coastal_scale} m"
             )
+            solara.Markdown("".join(angle_table))
             solara.Markdown(
-                "### 方法與限制\n"
-                f"來源 CRS：{SPATIAL_ANALYSIS['source_crs']}（RFC 7946 GeoJSON WGS 84）；"
-                f"分析 CRS：{SPATIAL_ANALYSIS['analysis_crs']}（TWD97 / TM2 zone 121，單位公尺）。  \n"
-                "距離為投影平面上景點 Point 至浮標 Point 的直線距離，不是航線、步行距離或海上可通行距離。"
-                "環域以高解析度圓形 Buffer 表示，使用 covers 判斷，邊界點納入。累積環域的 2 km 包含 1 km 內點，"
-                "3 km 包含 2 km 內點；互斥組則分為 0–1、>1–2、>2–3、>3 km。  \n"
-                f"景點來源：[交通部觀光署]({escape(SPATIAL_ANALYSIS['source_urls']['attractions'][0])})；"
-                f"浮標來源：[中央氣象署]({escape(SPATIAL_ANALYSIS['source_urls']['station'])})。"
-                "距離遠近不代表海岸遊憩安全程度。"
+                "最小夾角只描述方位關係；探索性幾何阻隔不是波浪傳播或遮蔽模型。"
+                "不可據此推論浪況、適遊性或下水安全。"
             )
-
+            solara.Markdown(detail_html)
 
 @solara.component
 def Page():
@@ -464,6 +632,10 @@ def Page():
     spatial_selected_id, set_spatial_selected_id = solara.use_state(SPATIAL_ANALYSIS["rows"][0]["id"])
     show_spatial_buffers, set_show_spatial_buffers = solara.use_state(True)
     show_spatial_line, set_show_spatial_line = solara.use_state(True)
+    wave_mode, set_wave_mode = solara.use_state("observation")
+    simulated_wave_direction, set_simulated_wave_direction = solara.use_state(0)
+    coastal_scale, set_coastal_scale = solara.use_state(100)
+    show_coastal_orientation, set_show_coastal_orientation = solara.use_state(True)
     active_tab, set_active_tab = solara.use_state(0)
     # 三個服務分別取得程序共用快取；切換頁籤或景點不會重取資料。
     initial_marine = solara.use_memo(get_marine_data, [])
@@ -508,15 +680,30 @@ def Page():
     .event-table th,.event-table td { border-bottom:1px solid #d8e8ef; text-align:left; padding:8px 6px; }
     .wave-summary-card { margin:8px 0; padding:13px; border:1px solid #c9dce8; border-left:5px solid #1463c5; border-radius:10px; background:#f2f8fc; }
     .wave-summary-card strong { color:#073b5c; }
-    .spatial-layout { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(360px,1fr); gap:14px; align-items:start; min-width:0; }
+    .spatial-page { display:flex; flex-direction:column; gap:14px; width:100%; min-width:0; }
+    .spatial-controls { width:100%; }
+    .spatial-control-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; align-items:end; width:100%; }
+    .spatial-control-grid > * { min-width:0; }
+    .spatial-layout { display:grid; grid-template-columns:minmax(0,1.86fr) minmax(280px,1fr); gap:14px; align-items:start; min-width:0; width:100%; }
     .spatial-map-panel,.spatial-info-panel { min-width:0; }
+    .spatial-results { width:100%; min-width:0; }
     .spatial-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .distance-table { width:100%; table-layout:fixed; font-size:.78rem; overflow-wrap:anywhere; }
     .distance-table th,.distance-table td { padding:6px 4px; word-break:break-all; }
     .selected-distance-row { background:#edf7fc; font-weight:700; }
-    @media(max-width:1050px) { .spatial-layout { grid-template-columns:minmax(0,1fr); } }
+    .legend-item { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
+    .legend-line { display:inline-block; width:26px; border-top:4px solid; }
+    .legend-wave { border-color:#c51b8a; border-top-style:dashed; }
+    .legend-normal { border-color:#008f68; border-top-style:solid; }
+    .legend-distance { border-color:#d68a00; border-top-style:dotted; }
+    .method-details { margin-top:12px; padding:10px 12px; border:1px solid #d8e8ef; border-radius:8px; background:#f8fbfd; }
+    .method-details summary { cursor:pointer; color:#073b5c; font-weight:700; }
+    .method-details p { margin:10px 0 4px; }
+    .spatial-map-panel .leaflet-container { width:100%!important; min-width:0!important; max-width:100%!important; }
+    .table-wrap { overflow-x:auto; }
+    @media(max-width:1050px) { .spatial-layout { grid-template-columns:minmax(0,1.86fr) minmax(250px,1fr); } }
     @media(max-width:1050px) { .marine-weather-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
-    @media(max-width:760px) { .site-shell { padding:9px; } .site-header { padding:16px; } .map-layout { display:flex; flex-direction:column; gap:10px; } .panel-card,.map-panel,.map-info,.spatial-map-panel,.spatial-info-panel { width:100%; } .marine-weather-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .weather-card,.summary-card { padding:10px; } .summary-grid { grid-template-columns:1fr; } .map-panel .leaflet-container,.spatial-map-panel .leaflet-container { height:480px!important; } .event-table { font-size:.76rem; } }
+    @media(max-width:760px) { .site-shell { padding:9px; } .site-header { padding:16px; } .map-layout { display:flex; flex-direction:column; gap:10px; } .panel-card,.map-panel,.map-info,.spatial-map-panel,.spatial-info-panel,.spatial-results { width:100%; } .spatial-layout { grid-template-columns:minmax(0,1fr); gap:10px; } .spatial-control-grid { grid-template-columns:minmax(0,1fr); gap:6px; } .marine-weather-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .weather-card,.summary-card { padding:10px; } .summary-grid { grid-template-columns:1fr; } .map-panel .leaflet-container,.spatial-map-panel .leaflet-container { height:480px!important; } .event-table { font-size:.76rem; } .distance-table { min-width:620px; } .legend-item { margin:3px 7px 3px 0; } }
     """)
     with solara.Div(classes=["site-shell"]):
         with solara.Div(classes=["site-header"]):
@@ -544,4 +731,8 @@ def Page():
             else:
                 SpatialAnalysisTab(spatial_selected_id, set_spatial_selected_id,
                                    show_spatial_buffers, set_show_spatial_buffers,
-                                   show_spatial_line, set_show_spatial_line)
+                                   show_spatial_line, set_show_spatial_line,
+                                   marine_snapshot, wave_mode, set_wave_mode,
+                                   simulated_wave_direction, set_simulated_wave_direction,
+                                   coastal_scale, set_coastal_scale,
+                                   show_coastal_orientation, set_show_coastal_orientation)
