@@ -1,0 +1,7 @@
+﻿id,name,longitude,latitude,distance_m,distance_km,within_1km,within_2km,within_3km,exclusive_band,category,source
+Attraction_A15010400H_000475,厚石裙礁,120.3612,22.32275,1824.308811490662,1.824308811490662,False,True,True,>1–2 km（含 2 km 邊界）,海岸遊憩景點,https://data.gov.tw/dataset/7777
+Attraction_A15010400H_000487,大寮(大福)漁港,120.374,22.33444,1976.3008145013346,1.9763008145013345,False,True,True,>1–2 km（含 2 km 邊界）,海岸遊憩景點,https://data.gov.tw/dataset/7777
+Attraction_A15010400H_000469,蛤板灣沙灘,120.3602,22.33456,2661.3735276340835,2.6613735276340837,False,False,True,>2–3 km（含 3 km 邊界）,海岸遊憩景點,https://data.gov.tw/dataset/7777
+Attraction_A15010400H_000490,中澳沙灘,120.3876,22.35093,3897.5311742914078,3.897531174291408,False,False,False,>3 km,海岸遊憩景點,https://data.gov.tw/dataset/7777
+Attraction_A15010400H_000432,美人洞,120.3732,22.35379,4107.446099675369,4.107446099675369,False,False,False,>3 km,海岸遊憩景點,https://data.gov.tw/dataset/7777
+Attraction_A15010400H_000461,花瓶岩,120.3808,22.35566,4298.787048612976,4.298787048612976,False,False,False,>3 km,海岸遊憩景點,https://data.gov.tw/dataset/7777

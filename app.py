@@ -11,6 +11,7 @@ from leafmap.leafmap import Map as LeafmapMap
 from services.marine_api import get_marine_data
 from services.tide_api import get_tide_data, upcoming_events
 from services.wave_watch_api import API_URL_DEFAULT as WAVE_WATCH_API_URL, get_wave_watch_data
+from services.spatial_analysis import analyze_spatial_data
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data" / "processed"
@@ -25,6 +26,7 @@ def load_geojson(filename):
 ATTRACTIONS = load_geojson("attractions.geojson")
 STATIONS = load_geojson("stations.geojson")
 CORAL = load_geojson("coral_monitoring.geojson")
+SPATIAL_ANALYSIS = analyze_spatial_data()
 ATTRACTION_BY_ID = {feature["properties"]["id"]: feature for feature in ATTRACTIONS["features"]}
 ATTRACTION_IDS = list(ATTRACTION_BY_ID)
 READ_COUNTS = {"attractions": 1, "stations": 1, "coral": 1}
@@ -346,6 +348,112 @@ def WaveWatchTab(snapshot, set_snapshot):
 
 
 @solara.component
+def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buffers,
+                       show_distance_line, set_show_distance_line):
+    rows = SPATIAL_ANALYSIS["rows"]
+    selected = next((row for row in rows if row["id"] == selected_id), rows[0])
+    selected_feature = ATTRACTION_BY_ID[selected["id"]]
+    summary = SPATIAL_ANALYSIS["summary"]
+    options = [{"title": row["name"], "value": row["id"]} for row in rows]
+    map_widget = create_map(selected_feature)
+
+    if show_buffers:
+        buffer_colors = {1000: "#2f9e62", 2000: "#d68a00", 3000: "#744fc6"}
+        for feature in SPATIAL_ANALYSIS["buffers"]["features"]:
+            radius = feature["properties"]["radius_m"]
+            color = buffer_colors[radius]
+            map_widget.add(GeoJSON(
+                data={"type": "FeatureCollection", "features": [feature]},
+                name=f"浮標 {radius // 1000} 公里累積環域",
+                style={"color": color, "weight": 2, "fillColor": color, "fillOpacity": 0.09},
+            ))
+    if show_distance_line:
+        line_feature = next(feature for feature in SPATIAL_ANALYSIS["distance_lines"]["features"]
+                            if feature["properties"]["id"] == selected["id"])
+        map_widget.add(GeoJSON(
+            data={"type": "FeatureCollection", "features": [line_feature]},
+            name=f"{selected['name']}至浮標直線",
+            style={"color": "#d23b76", "weight": 3, "dashArray": "6,5"},
+        ))
+
+    def select_map_feature(**kwargs):
+        clicked_id = (kwargs.get("feature") or {}).get("properties", {}).get("id")
+        if clicked_id in ATTRACTION_BY_ID:
+            set_selected_id(clicked_id)
+
+    map_widget.add(GeoJSON(
+        data=ATTRACTIONS,
+        name="海岸遊憩景點",
+        point_style=marker_style("#1687d9", 9),
+        on_click=select_map_feature,
+    ))
+    map_widget.add(GeoJSON(data=STATIONS, name="CWA 小琉球浮標 46714D", point_style=marker_style("#f28c28", 11)))
+
+    with solara.Div(classes=["spatial-layout"]):
+        with solara.Div(classes=["panel-card", "spatial-map-panel"]):
+            solara.Markdown("### 景點與小琉球浮標空間關係")
+            with solara.Div(classes=["layer-controls"]):
+                solara.Checkbox(label="顯示 1／2／3 公里累積環域", value=show_buffers, on_value=set_show_buffers)
+                solara.Checkbox(label="顯示所選景點至浮標連線", value=show_distance_line, on_value=set_show_distance_line)
+            solara.display(map_widget)
+            solara.Markdown(
+                "**環域顏色：** 綠 1 km、橘 2 km、紫 3 km；皆為由浮標向外累積的 Buffer。"
+                "距離尺度是研究設定，不是官方監測或安全範圍。"
+            )
+        with solara.Div(classes=["panel-card", "spatial-info-panel"]):
+            solara.Markdown("### 距離分析")
+            solara.Select(label="選擇景點", value=selected_id, values=options, on_value=set_selected_id)
+            solara.Markdown(
+                "<div class='summary-grid spatial-summary'>"
+                f"<div class='summary-card'>景點數<strong>{summary['attraction_count']}</strong></div>"
+                f"<div class='summary-card'>最近<strong>{summary['minimum_distance_m']:.1f} m</strong></div>"
+                f"<div class='summary-card'>平均<strong>{summary['mean_distance_m']:.1f} m</strong></div>"
+                f"<div class='summary-card'>最遠<strong>{summary['maximum_distance_m']:.1f} m</strong></div>"
+                f"<div class='summary-card'>位於 1 km 內<strong>{summary['within_1km_count']}</strong></div>"
+                f"<div class='summary-card'>位於 2 km 內<strong>{summary['within_2km_count']}</strong></div>"
+                f"<div class='summary-card'>位於 3 km 內<strong>{summary['within_3km_count']}</strong></div>"
+                "</div>"
+            )
+            solara.Markdown(
+                f"**所選景點：** {escape(selected['name'])}  \n"
+                f"**距離浮標：** {selected['distance_m']:.2f} m（{selected['distance_km']:.3f} km）  \n"
+                f"**累積環域：** 1 km {'是' if selected['within_1km'] else '否'}、"
+                f"2 km {'是' if selected['within_2km'] else '否'}、3 km {'是' if selected['within_3km'] else '否'}  \n"
+                f"**互斥距離組：** {escape(selected['exclusive_band'])}"
+            )
+            table = ["<div class='table-wrap'><table class='event-table distance-table'><thead><tr><th>景點（由近至遠）</th><th>公尺</th><th>公里</th><th>≤1 km</th><th>≤2 km</th><th>≤3 km</th></tr></thead><tbody>"]
+            for row in rows:
+                name = escape(row["name"])
+                selected_mark = " class='selected-distance-row'" if row["id"] == selected_id else ""
+                table.append(
+                    f"<tr{selected_mark}><td>{name}</td><td>{row['distance_m']:.2f}</td><td>{row['distance_km']:.3f}</td>"
+                    f"<td>{'是' if row['within_1km'] else '否'}</td><td>{'是' if row['within_2km'] else '否'}</td>"
+                    f"<td>{'是' if row['within_3km'] else '否'}</td></tr>"
+                )
+            table.append("</tbody></table></div>")
+            solara.Markdown("".join(table))
+            band_counts = summary["exclusive_band_counts"]
+            solara.Markdown(
+                "**互斥距離組筆數：** "
+                f"0–1 km：{band_counts['0–1 km（含 1 km 邊界）']}；"
+                f">1–2 km：{band_counts['>1–2 km（含 2 km 邊界）']}；"
+                f">2–3 km：{band_counts['>2–3 km（含 3 km 邊界）']}；"
+                f">3 km：{band_counts['>3 km']}。"
+            )
+            solara.Markdown(
+                "### 方法與限制\n"
+                f"來源 CRS：{SPATIAL_ANALYSIS['source_crs']}（RFC 7946 GeoJSON WGS 84）；"
+                f"分析 CRS：{SPATIAL_ANALYSIS['analysis_crs']}（TWD97 / TM2 zone 121，單位公尺）。  \n"
+                "距離為投影平面上景點 Point 至浮標 Point 的直線距離，不是航線、步行距離或海上可通行距離。"
+                "環域以高解析度圓形 Buffer 表示，使用 covers 判斷，邊界點納入。累積環域的 2 km 包含 1 km 內點，"
+                "3 km 包含 2 km 內點；互斥組則分為 0–1、>1–2、>2–3、>3 km。  \n"
+                f"景點來源：[交通部觀光署]({escape(SPATIAL_ANALYSIS['source_urls']['attractions'][0])})；"
+                f"浮標來源：[中央氣象署]({escape(SPATIAL_ANALYSIS['source_urls']['station'])})。"
+                "距離遠近不代表海岸遊憩安全程度。"
+            )
+
+
+@solara.component
 def Page():
     selected_id, set_selected_id = solara.use_state(ATTRACTION_IDS[0])
     show_attractions, set_show_attractions = solara.use_state(True)
@@ -353,6 +461,9 @@ def Page():
     show_coral, set_show_coral = solara.use_state(False)
     show_wave_watch, set_show_wave_watch = solara.use_state(True)
     wave_selected, set_wave_selected = solara.use_state(False)
+    spatial_selected_id, set_spatial_selected_id = solara.use_state(SPATIAL_ANALYSIS["rows"][0]["id"])
+    show_spatial_buffers, set_show_spatial_buffers = solara.use_state(True)
+    show_spatial_line, set_show_spatial_line = solara.use_state(True)
     active_tab, set_active_tab = solara.use_state(0)
     # 三個服務分別取得程序共用快取；切換頁籤或景點不會重取資料。
     initial_marine = solara.use_memo(get_marine_data, [])
@@ -397,8 +508,15 @@ def Page():
     .event-table th,.event-table td { border-bottom:1px solid #d8e8ef; text-align:left; padding:8px 6px; }
     .wave-summary-card { margin:8px 0; padding:13px; border:1px solid #c9dce8; border-left:5px solid #1463c5; border-radius:10px; background:#f2f8fc; }
     .wave-summary-card strong { color:#073b5c; }
+    .spatial-layout { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(360px,1fr); gap:14px; align-items:start; min-width:0; }
+    .spatial-map-panel,.spatial-info-panel { min-width:0; }
+    .spatial-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .distance-table { width:100%; table-layout:fixed; font-size:.78rem; overflow-wrap:anywhere; }
+    .distance-table th,.distance-table td { padding:6px 4px; word-break:break-all; }
+    .selected-distance-row { background:#edf7fc; font-weight:700; }
+    @media(max-width:1050px) { .spatial-layout { grid-template-columns:minmax(0,1fr); } }
     @media(max-width:1050px) { .marine-weather-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
-    @media(max-width:760px) { .site-shell { padding:9px; } .site-header { padding:16px; } .map-layout { display:flex; flex-direction:column; gap:10px; } .panel-card,.map-panel,.map-info { width:100%; } .marine-weather-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .weather-card,.summary-card { padding:10px; } .summary-grid { grid-template-columns:1fr; } .map-panel .leaflet-container { height:480px!important; } .event-table { font-size:.86rem; } }
+    @media(max-width:760px) { .site-shell { padding:9px; } .site-header { padding:16px; } .map-layout { display:flex; flex-direction:column; gap:10px; } .panel-card,.map-panel,.map-info,.spatial-map-panel,.spatial-info-panel { width:100%; } .marine-weather-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .weather-card,.summary-card { padding:10px; } .summary-grid { grid-template-columns:1fr; } .map-panel .leaflet-container,.spatial-map-panel .leaflet-container { height:480px!important; } .event-table { font-size:.76rem; } }
     """)
     with solara.Div(classes=["site-shell"]):
         with solara.Div(classes=["site-header"]):
@@ -409,6 +527,7 @@ def Page():
             solara.Button("海岸遊憩地圖", on_click=lambda: set_active_tab(1), color="#073b5c" if active_tab == 1 else None, outlined=active_tab != 1)
             solara.Button("潮汐預報", on_click=lambda: set_active_tab(2), color="#073b5c" if active_tab == 2 else None, outlined=active_tab != 2)
             solara.Button("長浪監測", on_click=lambda: set_active_tab(3), color="#073b5c" if active_tab == 3 else None, outlined=active_tab != 3)
+            solara.Button("空間分析", on_click=lambda: set_active_tab(4), color="#073b5c" if active_tab == 4 else None, outlined=active_tab != 4)
         with solara.Div(classes=["page-content"]):
             if active_tab == 0:
                 MarineTab(marine_snapshot, tide_snapshot, set_marine_snapshot,
@@ -420,5 +539,9 @@ def Page():
                        wave_selected, set_wave_selected)
             elif active_tab == 2:
                 TideTab(tide_snapshot, set_tide_snapshot)
-            else:
+            elif active_tab == 3:
                 WaveWatchTab(wave_snapshot, set_wave_snapshot)
+            else:
+                SpatialAnalysisTab(spatial_selected_id, set_spatial_selected_id,
+                                   show_spatial_buffers, set_show_spatial_buffers,
+                                   show_spatial_line, set_show_spatial_line)

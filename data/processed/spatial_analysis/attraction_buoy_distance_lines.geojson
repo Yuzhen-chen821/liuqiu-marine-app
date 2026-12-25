@@ -1,0 +1,155 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "Attraction_A15010400H_000461",
+        "name": "花瓶岩",
+        "station_code": "46714D",
+        "distance_m": 4298.787,
+        "distance_km": 4.298787,
+        "analysis_crs": "EPSG:3826",
+        "source": "https://data.gov.tw/dataset/7777"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.38080000000001,
+            22.35566
+          ],
+          [
+            120.37777,
+            22.316939999999995
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "Attraction_A15010400H_000432",
+        "name": "美人洞",
+        "station_code": "46714D",
+        "distance_m": 4107.446,
+        "distance_km": 4.107446,
+        "analysis_crs": "EPSG:3826",
+        "source": "https://data.gov.tw/dataset/7777"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.3732,
+            22.35379
+          ],
+          [
+            120.37777,
+            22.316939999999995
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "Attraction_A15010400H_000469",
+        "name": "蛤板灣沙灘",
+        "station_code": "46714D",
+        "distance_m": 2661.374,
+        "distance_km": 2.661374,
+        "analysis_crs": "EPSG:3826",
+        "source": "https://data.gov.tw/dataset/7777"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.36019999999999,
+            22.334560000000003
+          ],
+          [
+            120.37777,
+            22.316939999999995
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "Attraction_A15010400H_000490",
+        "name": "中澳沙灘",
+        "station_code": "46714D",
+        "distance_m": 3897.531,
+        "distance_km": 3.897531,
+        "analysis_crs": "EPSG:3826",
+        "source": "https://data.gov.tw/dataset/7777"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.38760000000002,
+            22.35093
+          ],
+          [
+            120.37777,
+            22.316939999999995
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "Attraction_A15010400H_000487",
+        "name": "大寮(大福)漁港",
+        "station_code": "46714D",
+        "distance_m": 1976.301,
+        "distance_km": 1.976301,
+        "analysis_crs": "EPSG:3826",
+        "source": "https://data.gov.tw/dataset/7777"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.37400000000001,
+            22.334439999999997
+          ],
+          [
+            120.37777,
+            22.316939999999995
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "Attraction_A15010400H_000475",
+        "name": "厚石裙礁",
+        "station_code": "46714D",
+        "distance_m": 1824.309,
+        "distance_km": 1.824309,
+        "analysis_crs": "EPSG:3826",
+        "source": "https://data.gov.tw/dataset/7777"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.36120000000001,
+            22.32275
+          ],
+          [
+            120.37777,
+            22.316939999999995
+          ]
+        ]
+      }
+    }
+  ]
+}
