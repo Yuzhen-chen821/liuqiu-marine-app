@@ -1,0 +1,12 @@
+test_cache_ttl_and_failed_refresh_keeps_stale_data (tests.test_tide_service.TideServiceTests.test_cache_ttl_and_failed_refresh_keeps_stale_data) ... ok
+test_concurrent_calls_share_single_fetch_and_cache (tests.test_tide_service.TideServiceTests.test_concurrent_calls_share_single_fetch_and_cache) ... ok
+test_json_structure_and_location_id_filter (tests.test_tide_service.TideServiceTests.test_json_structure_and_location_id_filter) ... ok
+test_missing_height_stays_none (tests.test_tide_service.TideServiceTests.test_missing_height_stays_none) ... ok
+test_next_high_low_cross_midnight_and_negative_height (tests.test_tide_service.TideServiceTests.test_next_high_low_cross_midnight_and_negative_height) ... ok
+test_repairs_mojibake_strings_in_saved_response (tests.test_tide_service.TideServiceTests.test_repairs_mojibake_strings_in_saved_response) ... ok
+test_repeated_view_reads_do_not_increase_api_calls (tests.test_tide_service.TideServiceTests.test_repeated_view_reads_do_not_increase_api_calls) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.044s
+
+OK

@@ -1,11 +1,15 @@
 """小琉球海象與海岸遊憩安全監控平台。"""
 import json
+from datetime import datetime, timedelta
+from html import escape
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import solara
 from ipyleaflet import DrawControl, FullScreenControl, GeoJSON, LayersControl, ScaleControl, TileLayer, WidgetControl
 from leafmap.leafmap import Map as LeafmapMap
 from services.marine_api import get_marine_data
+from services.tide_api import get_tide_data, upcoming_events
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data" / "processed"
@@ -36,6 +40,59 @@ def show_value(value, unit):
     return "暫無資料" if value is None else f"{value:g} {unit}"
 
 
+def event_time(value):
+    if not value:
+        return "未提供"
+    return datetime.fromisoformat(value).astimezone(ZoneInfo("Asia/Taipei")).strftime("%Y-%m-%d %H:%M %Z")
+
+
+def event_height(event):
+    if not event or event.get("height_cm") is None:
+        return "暫無資料"
+    return f"{event['height_cm']:g} cm"
+
+
+def tide_chart_svg(events):
+    """繪製實際高潮／低潮事件點，不連線或插值。"""
+    if not events:
+        return "<div class='tide-chart-empty'>未來 48 小時沒有可顯示的預報事件。</div>"
+    width, height = 760, 260
+    left, right, top, bottom = 72, 26, 22, 58
+    plot_width, plot_height = width - left - right, height - top - bottom
+    start = datetime.fromisoformat(events[0]["datetime"])
+    end = datetime.fromisoformat(events[-1]["datetime"])
+    if end <= start:
+        end = start + timedelta(hours=1)
+    span = max((end - start).total_seconds(), 1)
+    values = [event["height_cm"] for event in events if event.get("height_cm") is not None]
+    low = min(values, default=0)
+    high = max(values, default=1)
+    if low == high:
+        low, high = low - 1, high + 1
+    pad = max((high - low) * 0.12, 1)
+    low, high = low - pad, high + pad
+    parts = [f"<svg class='tide-chart' viewBox='0 0 {width} {height}' role='img' aria-label='未來48小時滿潮與乾潮事件點圖'>"]
+    for index in range(4):
+        y = top + plot_height * index / 3
+        value = high - (high - low) * index / 3
+        parts.append(f"<line x1='{left}' y1='{y:.1f}' x2='{width-right}' y2='{y:.1f}' stroke='#dce8ee'/>" )
+        parts.append(f"<text x='{left-8}' y='{y+4:.1f}' text-anchor='end' font-size='11' fill='#526c7a'>{value:.0f}</text>")
+    parts.append(f"<text x='16' y='{top + plot_height/2:.1f}' transform='rotate(-90 16 {top + plot_height/2:.1f})' text-anchor='middle' font-size='12' fill='#526c7a'>潮高（cm，相對當地平均海平面）</text>")
+    for event in events:
+        dt = datetime.fromisoformat(event["datetime"])
+        x = left + (dt - start).total_seconds() / span * plot_width
+        value = event.get("height_cm")
+        y = top + (high - value) / (high - low) * plot_height if value is not None else top + plot_height / 2
+        color = "#1687d9" if event["tide"] == "滿潮" else "#e07829"
+        label = "滿" if event["tide"] == "滿潮" else "乾"
+        tip = escape(f"{event_time(event['datetime'])} {event['tide']} {event_height(event)}")
+        parts.append(f"<circle cx='{x:.1f}' cy='{y:.1f}' r='5' fill='{color}'><title>{tip}</title></circle>")
+        parts.append(f"<text x='{x:.1f}' y='{height-bottom+17}' text-anchor='middle' font-size='10' fill='#344f5d'>{dt.strftime('%m/%d %H:%M')}</text>")
+        parts.append(f"<text x='{x:.1f}' y='{max(y-9, 12):.1f}' text-anchor='middle' font-size='11' font-weight='bold' fill='{color}'>{label}</text>")
+    parts.append("</svg>")
+    return "".join(parts)
+
+
 def create_map(feature):
     base = TileLayer(url=BASEMAP_URL, name="國土測繪中心通用電子地圖", attribution=BASEMAP_ATTRIBUTION)
     props = feature["properties"]
@@ -62,6 +119,8 @@ def Page():
     show_coral, set_show_coral = solara.use_state(False)
     initial_marine_snapshot = solara.use_memo(get_marine_data, [])
     marine_snapshot, set_marine_snapshot = solara.use_state(initial_marine_snapshot)
+    initial_tide_snapshot = solara.use_memo(get_tide_data, [])
+    tide_snapshot, set_tide_snapshot = solara.use_state(initial_tide_snapshot)
     selected = ATTRACTION_BY_ID[selected_id]
     p = selected["properties"]
 
@@ -77,6 +136,16 @@ def Page():
     .weather-card { min-width:0; background:#f0f8fc; border:1px solid #d5eaf3; border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:5px; }
     .weather-card small { color:#526c7a; font-size:.82rem; }
     .weather-card strong { color:#073b5c; font-size:1.08rem; overflow-wrap:anywhere; }
+    .tide-section { margin:0 0 14px; padding:14px; min-width:0; border:1px solid #d8e8ef; border-radius:12px; background:#fff; }
+    .tide-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:10px 0; }
+    .tide-event-card { min-width:0; border-radius:10px; padding:12px; background:#f0f8fc; border:1px solid #d5eaf3; }
+    .tide-event-card strong { display:block; margin-top:4px; color:#073b5c; font-size:1.08rem; }
+    .tide-chart-wrap { width:100%; overflow-x:auto; }
+    .tide-chart { display:block; width:100%; min-width:560px; height:auto; }
+    .tide-chart-empty { padding:18px; color:#526c7a; background:#f7fafc; border-radius:8px; }
+    .tide-table { width:100%; border-collapse:collapse; margin:8px 0; font-size:.92rem; }
+    .tide-table th,.tide-table td { border-bottom:1px solid #d8e8ef; text-align:left; padding:7px 5px; }
+    .tide-table-wrap { width:100%; overflow-x:auto; }
     .marine-layout { display:grid; grid-template-columns:minmax(0, 13fr) minmax(0, 7fr); gap:14px; align-items:start; width:100%; }
     .marine-card { min-width:0; width:100%; border:1px solid #d8e8ef; border-radius:12px; padding:14px; background:white; }
     .marine-map { min-width:0; }
@@ -111,6 +180,37 @@ def Page():
             )
             solara.Button("手動更新海象資料", on_click=lambda: set_marine_snapshot(get_marine_data(force_refresh=True)), color="primary")
             solara.Markdown(f"資料來源：中央氣象署 O-B0075-001｜呼叫 {marine_snapshot.get('counts', {}).get('attempts', 0)} 次｜觀測值只代表浮標位置，不構成下水安全判斷。")
+        with solara.Div(classes=["tide-section"]):
+            tide_data = tide_snapshot.get("data") or {}
+            if tide_data is None or not tide_snapshot.get("data"):
+                solara.Warning("目前無法取得琉球鄉潮汐預報。" + (f"原因：{tide_snapshot.get('last_error')}" if tide_snapshot.get("last_error") else "請稍後重試。"))
+            elif tide_snapshot.get("stale"):
+                solara.Warning(f"潮汐預報資料已過期，顯示最後成功資料。錯誤：{tide_snapshot.get('last_error') or '未提供'}")
+            else:
+                solara.Info(f"琉球鄉潮汐預報｜資料取得時間：{tide_snapshot.get('last_successful_fetch_at') or '未提供'}")
+            next_tides = upcoming_events(tide_data)
+            high_tide = next_tides["next_high"]
+            low_tide = next_tides["next_low"]
+            solara.Markdown("### 潮汐預報｜屏東縣琉球鄉")
+            solara.Markdown(
+                "<div class='tide-summary'>"
+                f"<div class='tide-event-card'>下一次滿潮<strong>{event_time(high_tide.get('datetime')) if high_tide else '暫無資料'}</strong>{event_height(high_tide)}</div>"
+                f"<div class='tide-event-card'>下一次乾潮<strong>{event_time(low_tide.get('datetime')) if low_tide else '暫無資料'}</strong>{event_height(low_tide)}</div>"
+                "</div>"
+            )
+            solara.Markdown("#### 未來 48 小時滿乾潮事件圖（只標示 CWA 預報事件，不代表逐時潮高）")
+            with solara.Div(classes=["tide-chart-wrap"]):
+                solara.Markdown(tide_chart_svg(next_tides["events_48h"]))
+            rows = ["<div class='tide-table-wrap'><table class='tide-table'><thead><tr><th>時間（臺北）</th><th>事件</th><th>潮高（cm）</th></tr></thead><tbody>"]
+            for event in next_tides["events_48h"]:
+                rows.append(f"<tr><td>{escape(event_time(event['datetime']))}</td><td>{escape(event['tide'])}</td><td>{escape(event_height(event))}</td></tr>")
+            if not next_tides["events_48h"]:
+                rows.append("<tr><td colspan='3'>未來 48 小時沒有可顯示的預報事件。</td></tr>")
+            rows.append("</tbody></table></div>")
+            solara.Markdown("#### 滿乾潮預報事件表")
+            solara.Markdown("".join(rows))
+            solara.Button("更新潮汐預報", on_click=lambda: set_tide_snapshot(get_tide_data(force_refresh=True)), color="primary")
+            solara.Markdown(f"資料來源：中央氣象署 F-A0021-001｜預報地點：{tide_data.get('location_name', '屏東縣琉球鄉')}（{tide_data.get('location_id', '10013220')}）｜潮高：AboveLocalMSL，相對當地平均海平面，cm｜API 呼叫 {tide_snapshot.get('counts', {}).get('attempts', 0)} 次。")
         with solara.Div(classes=["marine-layout"]):
             with solara.Div(classes=["marine-card", "marine-map"]):
                 solara.Markdown("### 互動地圖")
