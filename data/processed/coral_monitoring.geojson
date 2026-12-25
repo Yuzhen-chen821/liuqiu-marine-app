@@ -1,0 +1,50 @@
+{
+  "type": "FeatureCollection",
+  "name": "liuqiu_coral_monitoring",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "coral-vase-rock-oca-2023",
+        "name": "花瓶岩珊瑚監測點",
+        "attraction_name": "花瓶岩",
+        "longitude": 120.381718,
+        "latitude": 22.355079,
+        "category": "珊瑚生態監測點",
+        "location_type": "海洋保育署珊瑚監測報告所列調查測點；不代表遊憩入口",
+        "description": "珊瑚監測調查位置，與花瓶岩遊憩景點代表點分開保存。",
+        "source": "https://www.oca.gov.tw/filedownload?file=research%2F202401261156590.pdf&filedisplay=%E3%80%8C111-112%E5%B9%B4%E7%8F%8A%E7%91%9A%E7%9B%A3%E6%B8%AC%E8%AA%BF%E6%9F%A5%E8%A8%88%E7%95%AB%E3%80%8D%E6%88%90%E6%9E%9C%E5%A0%B1%E5%91%8A.pdf&flag=doc",
+        "retrieved_date": "2026-12-24"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.381718,
+          22.355079
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "coral-thick-reef-oca-2023",
+        "name": "厚石裙礁珊瑚監測點",
+        "attraction_name": "厚石裙礁",
+        "longitude": 120.366081,
+        "latitude": 22.325626,
+        "category": "珊瑚生態監測點",
+        "location_type": "海洋保育署珊瑚監測報告所列調查測點；不代表整片景觀入口或中心",
+        "description": "珊瑚監測調查位置，與厚石裙礁遊憩景點代表點分開保存。",
+        "source": "https://www.oca.gov.tw/filedownload?file=research%2F202401261156590.pdf&filedisplay=%E3%80%8C111-112%E5%B9%B4%E7%8F%8A%E7%91%9A%E7%9B%A3%E6%B8%AC%E8%AA%BF%E6%9F%A5%E8%A8%88%E7%95%AB%E3%80%8D%E6%88%90%E6%9E%9C%E5%A0%B1%E5%91%8A.pdf&flag=doc",
+        "retrieved_date": "2026-12-24"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.366081,
+          22.325626
+        ]
+      }
+    }
+  ]
+}

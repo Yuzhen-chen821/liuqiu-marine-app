@@ -1,0 +1,10 @@
+__pycache__/
+.venv/
+.ipynb_checkpoints/
+*.py[cod]
+.env
+.env.*
+!.env.example
+.cache/
+data/raw/marine/*.json
+data/raw/marine/**/*.json

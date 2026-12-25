@@ -1,0 +1,11 @@
+test_cache_shared_and_manual_force (tests.test_marine_service.MarineServiceTests.test_cache_shared_and_manual_force) ... ok
+test_concurrent_requests_single_flight (tests.test_marine_service.MarineServiceTests.test_concurrent_requests_single_flight) ... ok
+test_failure_preserves_stale_data (tests.test_marine_service.MarineServiceTests.test_failure_preserves_stale_data) ... ok
+test_parse_latest_fixture_and_missing_values (tests.test_marine_service.MarineServiceTests.test_parse_latest_fixture_and_missing_values) ... ok
+test_success_string_and_lowercase_envelope_keys (tests.test_marine_service.MarineServiceTests.test_success_string_and_lowercase_envelope_keys) ... ok
+test_ttl_expiry_and_failure_retry_backoff (tests.test_marine_service.MarineServiceTests.test_ttl_expiry_and_failure_retry_backoff) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.054s
+
+OK

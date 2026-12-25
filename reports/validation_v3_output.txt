@@ -1,0 +1,15 @@
+PASS | attractions.geojson FeatureCollection | features=6；依 RFC 7946 不要求舊式 crs 欄位
+PASS | attractions.geojson ID 唯一 | 筆數=6，唯一=6
+PASS | attractions.geojson 座標及軸序 | Point [longitude, latitude]；類別範圍=(120.3, 120.43, 22.28, 22.4)；geometry/屬性一致
+PASS | attractions.geojson 來源欄位 | 名稱、來源、取得日期、座標用途皆非空
+PASS | stations.geojson FeatureCollection | features=1；依 RFC 7946 不要求舊式 crs 欄位
+PASS | stations.geojson ID 唯一 | 筆數=1，唯一=1
+PASS | stations.geojson 座標及軸序 | Point [longitude, latitude]；類別範圍=(120.3, 120.43, 22.25, 22.37)；geometry/屬性一致
+PASS | stations.geojson 來源欄位 | 名稱、來源、取得日期、座標用途皆非空
+PASS | coral_monitoring.geojson FeatureCollection | features=2；依 RFC 7946 不要求舊式 crs 欄位
+PASS | coral_monitoring.geojson ID 唯一 | 筆數=2，唯一=2
+PASS | coral_monitoring.geojson 座標及軸序 | Point [longitude, latitude]；類別範圍=(120.3, 120.43, 22.28, 22.4)；geometry/屬性一致
+PASS | coral_monitoring.geojson 來源欄位 | 名稱、來源、取得日期、座標用途皆非空
+FAIL | 八目標景點完整性（獨立檢查） | 資料筆數=6；匹配=['中澳沙灘', '厚石裙礁', '大福漁港', '美人洞', '花瓶岩', '蛤板灣']；缺少=['杉福漁港', '烏鬼洞']
+PASS | 景點／珊瑚資料分離 | 跨資料集重複 ID=[]
+SUMMARY|failed_checks=1

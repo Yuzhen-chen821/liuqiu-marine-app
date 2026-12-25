@@ -1,0 +1,4 @@
+DATASET=O-B0075-001
+CWA_API_KEY_SET=False
+SKIPPED=missing CWA_API_KEY
+COUNTS={'attempts': 0, 'http_responses': 0, 'successful_parses': 0, 'skipped': 1}

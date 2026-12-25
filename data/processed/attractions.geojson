@@ -1,0 +1,162 @@
+{
+  "type": "FeatureCollection",
+  "name": "liuqiu_coastal_attractions",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "Attraction_A15010400H_000461",
+        "name": "花瓶岩",
+        "target_name": "花瓶岩",
+        "longitude": 120.3808,
+        "latitude": 22.35566,
+        "category": "海岸遊憩景點",
+        "location_type": "交通部觀光署景點資料庫 PositionLon/PositionLat；資料庫提供的景點代表定位點，不保證為入口或地景幾何中心",
+        "description": "大多數人對於小琉球的第一印象，就是位於靈山寺前的花瓶岩，矗立於琉球嶼海岸旁，成為船隻往返明顯地標，因此有「小琉球守護神」的稱號。花瓶岩高約9公尺是因海岸珊瑚礁受地殼隆起作用而抬升，後因長期受海水侵蝕，形成頭大身小奇特的景觀，加上岩石頂端長滿植物，像一座插著花草的花瓶，因而命名。隨著陽光與四季變化，花瓶岩時時刻刻展現不同的風貌，風情萬種嬌姿，變化萬千，來到此處，不妨找個退潮的時刻，走近一探究竟，與花瓶岩貼身近照，來一趟豐富的生態之旅！",
+        "address": "花瓶岩",
+        "alternate_names": [],
+        "source": "https://data.gov.tw/dataset/7777",
+        "download_url": "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip",
+        "retrieved_date": "2026-12-24",
+        "source_updated_at": "2026-12-24T00:15:03+08:00"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.3808,
+          22.35566
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "Attraction_A15010400H_000432",
+        "name": "美人洞",
+        "target_name": "美人洞",
+        "longitude": 120.3732,
+        "latitude": 22.35379,
+        "category": "海岸遊憩景點",
+        "location_type": "交通部觀光署景點資料庫 PositionLon/PositionLat；資料庫提供的景點代表定位點，不保證為入口或地景幾何中心",
+        "description": "浪漫在海角 相約美人洞!美人洞位於琉球嶼東北角，背山面海，奇石陳列，主要由珊瑚礁岩構成，沿途美景連連，步行其中，渾然天成的礁岩洞穴，讓人為之驚嘆，站在高點眺望大海，聆聽浪濤聲，波光粼粼，會讓您的心情豁然開朗。春夏季節，葉蟬展翅在枝葉間喜悅的跳動，礁岩上可以發現忙碌的蟻蟲忘情覓食，寄居蟹、紫地蟹橫行其道，草叢間可見臭鼬、小黃腹鼠、玄鼠等動物活動頻繁，走著走著，如果您運氣好，可以發現三級保育動物「紅尾伯勞鳥」不期而遇喔！若是在下過雨的夜晚，前往探索，會發現螢火蟲成群閃爍，形如星辰，種種大自然的景色，在美人洞中等您來發現！",
+        "address": "環島公路",
+        "alternate_names": [],
+        "source": "https://data.gov.tw/dataset/7777",
+        "download_url": "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip",
+        "retrieved_date": "2026-12-24",
+        "source_updated_at": "2026-12-24T00:15:03+08:00"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.3732,
+          22.35379
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "Attraction_A15010400H_000469",
+        "name": "蛤板灣沙灘",
+        "target_name": "蛤板灣",
+        "longitude": 120.3602,
+        "latitude": 22.33456,
+        "category": "海岸遊憩景點",
+        "location_type": "交通部觀光署景點資料庫 PositionLon/PositionLat；資料庫提供的景點代表定位點，不保證為入口或地景幾何中心",
+        "description": "蛤板灣是一處美麗的白沙灘，白色沙灘綿延，弧線優美，滿綴細緻貝殼沙，沿著公路往下望，猶如一片人間淨土，琉球嶼沿海主要是侵蝕性的珊瑚礁沿岸，只有幾個屬於堆積地形沙岸，其中規模最大的就是蛤板灣，潔淨沙灘，碧藍海水，可媲美夏威夷的恐龍灣。不同於白天海灘給人熱情洋溢的南海風情，夜晚沿著沙灘漫步，聽海水波濤起伏所演奏的動人音樂，別有一番感觸，躺在沙灘上，任憑海水一波波的襲來，由海風拂過臉龐，感受悠閒自得之趣！",
+        "address": "蛤板灣沙灘",
+        "alternate_names": [],
+        "source": "https://data.gov.tw/dataset/7777",
+        "download_url": "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip",
+        "retrieved_date": "2026-12-24",
+        "source_updated_at": "2026-12-24T00:15:03+08:00"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.3602,
+          22.33456
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "Attraction_A15010400H_000490",
+        "name": "中澳沙灘",
+        "target_name": "中澳沙灘",
+        "longitude": 120.3876,
+        "latitude": 22.35093,
+        "category": "海岸遊憩景點",
+        "location_type": "交通部觀光署景點資料庫 PositionLon/PositionLat；資料庫提供的景點代表定位點，不保證為入口或地景幾何中心",
+        "description": "位於琉球嶼東北側，是一處最適合海泳、戲水、海釣以及其他的海濱遊憩活動，為琉球嶼主要天然沙灘之一。本區潮間帶及亞潮帶係由珊瑚礁及貝殼碎屑所形成的海積地，為一帶狀的貝殼砂沙灘，左側有著迎風望海的寬敞的涼亭，右側凸出的海岸地長堤為釣客海釣的區域，常見釣客背著魚簍，裡頭裝著各式各樣的海魚與熱帶魚。本區可觀察潮池中的寄居蟹、鰕虎、鳚及貝類等潮間帶生物。中澳沙灘也是當地居民最為推薦的水上活動勝地之一，其海岸線平緩遠比琉球嶼其他海岸線來的安全，而碧海藍天的浪漫景象，吸引許多遊客攜家帶眷絡繹不絕地湧入此處遊玩，近年來也成為婚紗拍照新興之處，每三年一科舉辦的迎王平安祭「請水」儀式也在此舉行。",
+        "address": "中澳沙灘",
+        "alternate_names": [],
+        "source": "https://data.gov.tw/dataset/7777",
+        "download_url": "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip",
+        "retrieved_date": "2026-12-24",
+        "source_updated_at": "2026-12-24T00:15:03+08:00"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.3876,
+          22.35093
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "Attraction_A15010400H_000487",
+        "name": "大寮(大福)漁港",
+        "target_name": "大福漁港",
+        "longitude": 120.374,
+        "latitude": 22.33444,
+        "category": "海岸遊憩景點",
+        "location_type": "交通部觀光署景點資料庫 PositionLon/PositionLat；資料庫提供的景點代表定位點，不保證為入口或地景幾何中心",
+        "description": "大寮(大福)漁港位於琉球嶼之大福村東面的海岸，為小琉球第2漁港。其建港目的係為其他港口的輔助港，昔日漁港內停泊漁筏常發生被漁船擠撞的糾紛，故開闢此港口降低漁民的損害，另一方面為抒解白沙港的船運吞吐量，並提供一處最佳用地給漁船休息避風，目前亦為東港與小琉球往返乘船處。",
+        "address": "大寮漁港",
+        "alternate_names": [],
+        "source": "https://data.gov.tw/dataset/7777",
+        "download_url": "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip",
+        "retrieved_date": "2026-12-24",
+        "source_updated_at": "2026-12-24T00:15:03+08:00"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.374,
+          22.33444
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "Attraction_A15010400H_000475",
+        "name": "厚石裙礁",
+        "target_name": "厚石裙礁",
+        "longitude": 120.3612,
+        "latitude": 22.32275,
+        "category": "海岸遊憩景點",
+        "location_type": "交通部觀光署景點資料庫 PositionLon/PositionLat；資料庫提供的景點代表定位點，不保證為入口或地景幾何中心",
+        "description": "琉球島上嶙峋怪石特多，大部分集中在東南海岸邊的「厚石裙礁」附近，從烏鬼洞順著環島公路前進，映入眼簾的是外貌酷似紅番的巨石，頂端枝葉茂密，遠看整體輪廓像是一顆印地安人的頭，因此稱為「紅番石」。再往下，發揮想像力，會發現有座狀似觀音的岩石，背山面海，端坐岸邊，靠近點瞧，五官輪廓還十分清楚呢！除了紅番石、觀音石，還有爬山虎石、白熊石，和應嘴石等，來這邊遊玩，可別拍張照走馬看花就走了，不妨天馬行空好好發揮想像力，替這些奇岩怪石取名，編一段精彩動人的故事。厚石裙礁地區的凹洞為昔日前人晒鹽之用，因地理、地質環境佳，故廣受居民喜愛，而島上萬物盡其所用，真不愧為臺灣唯一的一座珊瑚礁島嶼。",
+        "address": "厚石裙礁",
+        "alternate_names": [],
+        "source": "https://data.gov.tw/dataset/7777",
+        "download_url": "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip",
+        "retrieved_date": "2026-12-24",
+        "source_updated_at": "2026-12-24T00:15:03+08:00"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.3612,
+          22.32275
+        ]
+      }
+    }
+  ]
+}

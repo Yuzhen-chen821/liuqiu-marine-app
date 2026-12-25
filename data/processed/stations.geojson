@@ -1,0 +1,28 @@
+{
+  "type": "FeatureCollection",
+  "name": "liuqiu_buoy",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "station-46714D",
+        "name": "小琉球浮標",
+        "station_code": "46714D",
+        "longitude": 120.37777,
+        "latitude": 22.31694,
+        "category": "海氣象資料浮標（僅位置）",
+        "location_type": "中央氣象署站表公布的浮標位置；代表觀測平台位置",
+        "description": "中央氣象署站表列位置為小琉球大福漁港外海南南東方約 2 公里，水深約 100 公尺；本階段僅呈現位置，不載入觀測值。",
+        "source": "https://oceanapi.cwa.gov.tw/restapi/v2/static/station/station_info.html",
+        "retrieved_date": "2026-12-24"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.37777,
+          22.31694
+        ]
+      }
+    }
+  ]
+}
