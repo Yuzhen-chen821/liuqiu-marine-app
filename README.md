@@ -1,32 +1,49 @@
 # 小琉球海象與海岸遊憩安全監控平台
 
-V2.1 使用 Solara、Leafmap（ipyleaflet 後端）及中央氣象署 O-B0075-001，顯示小琉球浮標海象觀測與靜態地圖資料。頁面呈現浪高、波浪週期、波向、風速、風向及海水溫度；沒有即時值時顯示「暫無資料」。本專題不提供海岸安全等級或下水建議。
+目前版本：**V2.2.3**。本專案使用 Solara、Leafmap（ipyleaflet 後端）與 Python，提供即時海象、海岸遊憩地圖、潮汐預報及長浪監測四個頁面。平台展示觀測資料與位置，不提供安全分級或下水建議。
 
 ## 本機啟動
 
-使用 Python 3.12，安裝 `requirements.txt` 後，在 PowerShell 設定目前工作階段的 CWA 金鑰並啟動：
+使用專題 Python 3.12.10 `.venv`。依 `requirements.txt` 安裝課程既有依賴後，在 PowerShell 設定目前工作階段環境變數並啟動：
 
 ```powershell
-$env:CWA_API_KEY = "你的中央氣象署 API 金鑰"
-.\.venv\Scripts\python.exe -m solara run app.py --host 127.0.0.1 --port 8769
+$env:CWA_API_KEY = "你的中央氣象署 API Key"
+$env:TDX_CLIENT_ID = "你的 TDX Client ID"
+$env:TDX_CLIENT_SECRET = "你的 TDX Client Secret"
+$env:TDX_WAVE_WATCH_URL = "https://tdx.transportdata.tw/api/cwa/api/v1/MED/product/raster/analysis/Wave_Watch"
+& .\.venv\Scripts\python.exe -m solara run app.py --host 127.0.0.1 --port 8769
 ```
 
-API 金鑰只由 `services/marine_api.py` 從環境變數讀取，不要寫入程式、報告、`.env` 或 Git。服務以程序記憶體共用 900 秒快取；手動更新會強制重新擷取。
+金鑰與 Client Secret 只透過環境變數讀取，不要寫入程式、README、驗證報告、`.env` 或 Git。未設定 TDX 變數時，長浪頁顯示尚未設定；CWA 海象及潮汐頁仍各自運作。
 
-## 資料與來源
+## 頁面與資料
 
-- 6 筆景點及整理結果：交通部觀光署「景點－觀光資訊資料庫」，政府資料開放授權條款第 1 版；需標示來源。
-- 小琉球浮標：中央氣象署 O-B0075-001，測站 46714D。
-- 2 筆珊瑚監測點：海洋保育署來源，預設關閉。
-- 底圖：內政部國土測繪中心 WMTS。
+- **即時監測**：中央氣象署 O-B0075-001 六項海象觀測、琉球鄉潮汐摘要及長浪摘要。
+- **海岸遊憩地圖**：六個景點、CWA 小琉球浮標 46714D、珊瑚監測點與 TDX 長浪監測點；圖層可切換。
+- **潮汐預報**：中央氣象署 F-A0021-001 琉球鄉預報事件。
+- **長浪監測**：TDX Wave Watch ZIP/KMZ/KML 解析結果及來源文字狀態。
 
-原始資料授權與驗證紀錄見 `reports/data_sources.md`、`reports/data_validation_v3.md` 及 `reports/marine_api_validation.md`。CWA 原始 API 快照保留在本機作查核，但因資料集頁標示為「氣象資料開放平台使用規範」、本次無法核實快照再散布條件，Git 忽略 `data/raw/marine/*.json`。觀光署 ZIP 依其資料集頁標示的政府資料開放授權條款第 1 版納入。
+| 資料 | 來源 | 程式快取 |
+|---|---|---|
+| 海象 | 中央氣象署 O-B0075-001 | 900 秒 |
+| 潮汐 | 中央氣象署 F-A0021-001，LocationId 10013220 | 86400 秒 |
+| 長浪 | TDX CWA Wave Watch | 預設 3600 秒，為專案設計值；TDX 未公布此服務更新頻率 |
 
-## 測試
+景點、站點及珊瑚資料是 `data/processed/` 內的靜態 GeoJSON。地圖底圖由內政部國土測繪中心提供。TDX KML 沒有結構化站碼欄位；小琉球浮標以名稱及位置對照 CWA 46714D，站碼來源仍是 CWA 站表。TDX/CWA 點位相近，地圖保留雙方原始座標並說明可能重疊。
+
+TDX 描述中的原始狀態文字照原文呈現。查無資料、API 失敗或資料過期不代表沒有警示或安全。浮標觀測不等同岸際狀況，也不能單獨判斷下水安全。
+
+資料來源與驗證紀錄見 `reports/`，包括 `data_sources.md`、`data_validation_v3.md`、`marine_api_validation.md`、`v22_api_validation.md`、`ui_validation_v222.md` 及 `wave_watch_validation.md`。
+
+## 驗證
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest tests.test_marine_service -v
-.\.venv\Scripts\python.exe tests.test_marine_api.py
+& .\.venv\Scripts\python.exe -m py_compile app.py services\marine_api.py services\tide_api.py services\wave_watch_api.py tests\test_marine_service.py tests\test_tide_service.py tests\test_wave_watch_api.py tests\test_wave_watch_service.py
+& .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-`test_marine_service.py` 使用程式內的小型結構測試夾具，僅驗證資料解析與缺值邏輯，不是即時或歷史海象資料。API 單次測試需先在環境變數設定 `CWA_API_KEY`。快取、API 測試及驗收結果見 `reports/marine_api_validation.md`。
+V2.2.3 實際結果：Python 3.12.10 編譯通過，37 項單元測試通過。使用者另確認本機瀏覽器中四個功能頁面可顯示，且 CWA 即時海象、潮汐及 TDX 長浪皆成功取得資料。手動更新隔離、手機排版與真實多人使用仍待驗證；詳見 `reports/wave_watch_validation.md`。
+
+## V3.0 空間分析
+
+V3.0 正在開發中，分析景點與浮標的投影距離及 1、2、3 公里環域。這些研究距離僅作空間分析尺度，不代表官方監測範圍或安全界線。

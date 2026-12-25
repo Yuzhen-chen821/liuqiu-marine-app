@@ -10,6 +10,7 @@ from ipyleaflet import DrawControl, FullScreenControl, GeoJSON, LayersControl, S
 from leafmap.leafmap import Map as LeafmapMap
 from services.marine_api import get_marine_data
 from services.tide_api import get_tide_data, upcoming_events
+from services.wave_watch_api import API_URL_DEFAULT as WAVE_WATCH_API_URL, get_wave_watch_data
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data" / "processed"
@@ -50,6 +51,28 @@ def event_height(event):
     if not event or event.get("height_cm") is None:
         return "暫無資料"
     return f"{event['height_cm']:g} cm"
+
+
+def wave_status(snapshot):
+    if snapshot.get("stale"):
+        return "資料過期，顯示最後一次有效資料"
+    if not snapshot.get("data"):
+        if "尚未設定" in (snapshot.get("last_error") or ""):
+            return "尚未設定 TDX 憑證或服務網址"
+        return "目前沒有可用資料"
+    if not snapshot["data"].get("liuqiu_monitoring"):
+        return "資料中未匹配到小琉球監測點"
+    return "資料已取得"
+
+
+def wave_feature_collection(snapshot):
+    data = snapshot.get("data") or {}
+    geojson = data.get("geojson") or {}
+    return {
+        "type": "FeatureCollection",
+        "features": [feature for feature in geojson.get("features", [])
+                     if "小琉球" in str((feature.get("properties") or {}).get("name", ""))],
+    }
 
 
 def tide_chart_svg(events, now=None):
@@ -117,7 +140,7 @@ def create_map(feature):
 
 
 @solara.component
-def MarineTab(snapshot, tide_snapshot, set_snapshot):
+def MarineTab(snapshot, tide_snapshot, set_snapshot, wave_snapshot, navigate_wave):
     data = snapshot.get("data") or {}
     tide_data = tide_snapshot.get("data") or {}
     next_tides = upcoming_events(tide_data)
@@ -146,6 +169,19 @@ def MarineTab(snapshot, tide_snapshot, set_snapshot):
         "</div>"
     )
     solara.Button("更新即時海象", on_click=lambda: set_snapshot(get_marine_data(force_refresh=True)), color="primary")
+    wave_data = (wave_snapshot.get("data") or {}).get("liuqiu_monitoring")
+    raw_status = wave_data.get("raw_status_text") if wave_data else None
+    if wave_snapshot.get("stale"):
+        summary_status = escape(f"{wave_status(wave_snapshot)}｜{raw_status or '原始狀態未提供'}")
+    else:
+        summary_status = escape(raw_status) if raw_status else ("原始狀態未提供" if wave_data else escape(wave_status(wave_snapshot)))
+    values = ""
+    if wave_data:
+        height = wave_data.get("maximum_significant_wave_height_m")
+        period = wave_data.get("period_s")
+        values = f"｜最大示性浪高：{'暫無資料' if height is None else f'{height:g} m'}｜週期：{'暫無資料' if period is None else f'{period:g} s'}"
+    solara.Markdown(f"### 長浪監測摘要\n<div class='wave-summary-card'><strong>{summary_status}</strong>{values}</div>")
+    solara.Button("查看長浪監測詳細資料", on_click=navigate_wave, outlined=True)
     solara.Markdown(
         f"資料來源：中央氣象署 O-B0075-001｜最後擷取：{event_time(snapshot.get('last_successful_fetch_at'))}｜API 呼叫 {snapshot.get('counts', {}).get('attempts', 0)} 次。"
         "海象是浮標位置觀測，不代表岸際狀況，也不構成下水安全判斷。"
@@ -154,7 +190,8 @@ def MarineTab(snapshot, tide_snapshot, set_snapshot):
 
 @solara.component
 def MapTab(selected_id, set_selected_id, show_attractions, set_show_attractions,
-           show_station, set_show_station, show_coral, set_show_coral):
+           show_station, set_show_station, show_coral, set_show_coral,
+           show_wave_watch, set_show_wave_watch, wave_snapshot, wave_selected, set_wave_selected):
     selected = ATTRACTION_BY_ID[selected_id]
     props = selected["properties"]
     with solara.Div(classes=["map-layout"]):
@@ -164,6 +201,7 @@ def MapTab(selected_id, set_selected_id, show_attractions, set_show_attractions,
                 solara.Checkbox(label=f"海岸景點（{len(ATTRACTIONS['features'])}）", value=show_attractions, on_value=set_show_attractions)
                 solara.Checkbox(label=f"海象浮標（{len(STATIONS['features'])}）", value=show_station, on_value=set_show_station)
                 solara.Checkbox(label=f"珊瑚監測（{len(CORAL['features'])}）", value=show_coral, on_value=set_show_coral)
+                solara.Checkbox(label=f"長浪監測（{len(wave_feature_collection(wave_snapshot)['features'])}）", value=show_wave_watch, on_value=set_show_wave_watch)
             map_widget = create_map(selected)
             def handle_click(**kwargs):
                 clicked = (kwargs.get("feature") or {}).get("properties", {}).get("id")
@@ -173,6 +211,16 @@ def MapTab(selected_id, set_selected_id, show_attractions, set_show_attractions,
                 map_widget.add(GeoJSON(data=ATTRACTIONS, name="海岸遊憩景點", point_style=marker_style("#1687d9", 9), on_click=handle_click))
             if show_station:
                 map_widget.add(GeoJSON(data=STATIONS, name="海象觀測浮標", point_style=marker_style("#f28c28", 11)))
+            wave_geojson = wave_feature_collection(wave_snapshot)
+            if show_wave_watch and wave_geojson["features"]:
+                # TDX 小琉球點僅比 CWA 站表點略偏移；較小藍點覆在橘色外圈上，保留雙方原始座標。
+                wave_style = {"color": "#ffffff", "fillColor": "#6f42c1", "fillOpacity": 1, "weight": 2, "radius": 7}
+                map_widget.add(GeoJSON(
+                    data=wave_geojson,
+                    name="長浪監測（TDX）",
+                    point_style=wave_style,
+                    on_click=lambda **kwargs: set_wave_selected(True),
+                ))
             if show_coral:
                 map_widget.add(GeoJSON(data=CORAL, name="珊瑚生態監測點", point_style=marker_style("#2f9e62", 8)))
             solara.display(map_widget)
@@ -187,7 +235,32 @@ def MapTab(selected_id, set_selected_id, show_attractions, set_show_attractions,
                     solara.Markdown(description)
             buoy = STATIONS["features"][0]["properties"]
             solara.Markdown(f"### 浮標\n**{buoy['name']}（{buoy['station_code']}）**｜{buoy['longitude']}, {buoy['latitude']}  \n[中央氣象署資料來源]({buoy['source']})")
-            solara.Markdown("### 圖例與來源\n🔵 海岸遊憩景點　🟠 海象觀測浮標　🟢 珊瑚監測點  \n景點：交通部觀光署｜浮標：中央氣象署｜珊瑚：海洋保育署｜底圖：內政部國土測繪中心。海象觀測不代表岸際狀況，不構成下水安全判斷。")
+            wave_info = (wave_snapshot.get("data") or {}).get("liuqiu_monitoring")
+            solara.Markdown("### 長浪監測點")
+            if wave_selected and wave_info:
+                raw_status = escape(wave_info.get("raw_status_text") or "原始狀態未提供")
+                height = wave_info.get("maximum_significant_wave_height_m")
+                period = wave_info.get("period_s")
+                wave_period_label = escape(wave_info.get("monitoring_period_text") or "")
+                height_label = f"{wave_period_label}最大示性浪高" if wave_period_label else "最大示性浪高"
+                solara.Markdown(
+                    f"**{escape(wave_info.get('name') or '未提供')}**  \n"
+                    f"TDX 座標：{wave_info.get('longitude')}, {wave_info.get('latitude')}  \n"
+                    f"原始狀態：{raw_status}  \n"
+                    f"{height_label}：{'暫無資料' if height is None else f'{height:g} m'}  \n"
+                    f"週期：{'暫無資料' if period is None else f'{period:g} s'}  \n"
+                    f"原始更新時間：{escape(wave_info.get('raw_update_time') or '未提供')}"
+                )
+            elif wave_info:
+                solara.Markdown("長浪資料已載入；點擊地圖上的藍色監測點查看資訊。")
+            else:
+                solara.Markdown(f"{escape(wave_status(wave_snapshot))}。")
+            solara.Markdown(
+                "站碼 46714D 來自 CWA 站表，不是 TDX KML 原始屬性。兩點以名稱及位置對照；"
+                + (f"TDX 與 CWA 點位約相距 {wave_info['distance_to_cwa_m']:.1f} m，地圖縮放時圖示可能重疊。" if wave_info and wave_info.get("distance_to_cwa_m") is not None else "兩筆點位可能接近或重疊。")
+                + "藍色小圓為原始 TDX 座標，橘色點為 CWA 座標，未移動任一點位。"
+            )
+            solara.Markdown("### 圖例與來源\n🔵 海岸遊憩景點　🟠 CWA 海象浮標　🟣 TDX 長浪監測（較小白框點）　🟢 珊瑚監測點  \n景點：交通部觀光署｜浮標：中央氣象署｜長浪：TDX/CWA｜珊瑚：海洋保育署｜底圖：內政部國土測繪中心。海象觀測不代表岸際狀況，不構成下水安全判斷。")
 
 
 @solara.component
@@ -225,17 +298,69 @@ def TideTab(snapshot, set_snapshot):
 
 
 @solara.component
+def WaveWatchTab(snapshot, set_snapshot):
+    data = snapshot.get("data") or {}
+    monitoring = data.get("liuqiu_monitoring") or {}
+    if snapshot.get("stale"):
+        solara.Warning("長浪資料已過期；目前顯示最後一次成功取得的資料。" + (f"錯誤：{snapshot['last_error']}" if snapshot.get("last_error") else ""))
+    elif not data:
+        if "尚未設定" in (snapshot.get("last_error") or ""):
+            solara.Info("尚未設定 TDX 憑證或 Wave Watch 網址；此狀態不會影響中央氣象署海象與潮汐資料。")
+        else:
+            solara.Warning("目前沒有可用的長浪監測資料；這不代表沒有警示或安全。")
+    elif not monitoring:
+        solara.Warning("回應中未匹配到小琉球監測點；這不代表沒有警示。")
+    else:
+        solara.Info(f"資料狀態：{escape(wave_status(snapshot))}｜API 最後成功擷取：{event_time(snapshot.get('last_successful_fetch_at'))}")
+
+    solara.Markdown("### 小琉球長浪監測")
+    if monitoring:
+        period_label = monitoring.get("monitoring_period_text")
+        height_label = f"{period_label}最大示性浪高" if period_label else "最大示性浪高"
+        rows = [
+            ("監測點", escape(monitoring.get("name") or "未提供")),
+            ("官方原始狀態文字", escape(monitoring.get("raw_status_text") or "原始狀態未提供")),
+            ("監測期間原文", escape(monitoring.get("monitoring_period_text") or "未提供")),
+            (height_label, "暫無資料" if monitoring.get("maximum_significant_wave_height_m") is None else f"{monitoring['maximum_significant_wave_height_m']:g} m"),
+            ("週期", "暫無資料" if monitoring.get("period_s") is None else f"{monitoring['period_s']:g} s"),
+            ("TDX KML 座標（經度、緯度）", f"{monitoring.get('longitude')}, {monitoring.get('latitude')}"),
+            ("CWA 對照站碼", escape(monitoring.get("station_code") or "未能對照")),
+            ("原始監測更新時間（保留原文）", escape(monitoring.get("raw_update_time") or "未提供")),
+            ("API 最後成功擷取時間", event_time(snapshot.get("last_successful_fetch_at"))),
+        ]
+        rows_html = "<div class='table-wrap'><table class='event-table'><tbody>" + "".join(
+            f"<tr><th>{escape(label)}</th><td>{value}</td></tr>" for label, value in rows
+        ) + "</tbody></table></div>"
+        solara.Markdown(rows_html)
+    else:
+        solara.Markdown("小琉球資料尚未取得；各項監測值與狀態均不以其他測站或快照補值。")
+
+    solara.Button("更新長浪監測", on_click=lambda: set_snapshot(get_wave_watch_data(force_refresh=True)), color="primary")
+    attempts = snapshot.get("counts", {}).get("api_request_attempts", 0)
+    solara.Markdown(
+        f"資料來源：[TDX CWA 長浪監測 API]({WAVE_WATCH_API_URL})｜API 請求 {attempts} 次｜"
+        f"目前快取 TTL {snapshot.get('ttl_seconds', 3600)} 秒（專案設計決策；TDX 未公布此服務更新頻率）。  \n"
+        "TDX KML 沒有結構化站碼、WarningStatus、StartTime/EndTime 欄位；頁面呈現 KML 描述原文解析出的文字和值。"
+        "原始更新時間沒有完整年份與時區，因此照原文顯示。資料為浮標監測，不代表岸際狀況，也不可單獨作為下水安全判斷。"
+    )
+
+
+@solara.component
 def Page():
     selected_id, set_selected_id = solara.use_state(ATTRACTION_IDS[0])
     show_attractions, set_show_attractions = solara.use_state(True)
     show_station, set_show_station = solara.use_state(True)
     show_coral, set_show_coral = solara.use_state(False)
+    show_wave_watch, set_show_wave_watch = solara.use_state(True)
+    wave_selected, set_wave_selected = solara.use_state(False)
     active_tab, set_active_tab = solara.use_state(0)
-    # 兩個服務分別取得程序共用快取；切換頁籤或景點不會重取資料。
+    # 三個服務分別取得程序共用快取；切換頁籤或景點不會重取資料。
     initial_marine = solara.use_memo(get_marine_data, [])
     marine_snapshot, set_marine_snapshot = solara.use_state(initial_marine)
     initial_tide = solara.use_memo(get_tide_data, [])
     tide_snapshot, set_tide_snapshot = solara.use_state(initial_tide)
+    initial_wave = solara.use_memo(get_wave_watch_data, [])
+    wave_snapshot, set_wave_snapshot = solara.use_state(initial_wave)
 
     solara.Title("小琉球海象與海岸遊憩安全監控平台")
     solara.Style("""
@@ -270,6 +395,8 @@ def Page():
     .tide-chart-empty { padding:18px; color:#526c7a; background:#f7fafc; border-radius:8px; }
     .event-table { width:100%; border-collapse:collapse; margin:8px 0; font-size:.94rem; }
     .event-table th,.event-table td { border-bottom:1px solid #d8e8ef; text-align:left; padding:8px 6px; }
+    .wave-summary-card { margin:8px 0; padding:13px; border:1px solid #c9dce8; border-left:5px solid #1463c5; border-radius:10px; background:#f2f8fc; }
+    .wave-summary-card strong { color:#073b5c; }
     @media(max-width:1050px) { .marine-weather-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
     @media(max-width:760px) { .site-shell { padding:9px; } .site-header { padding:16px; } .map-layout { display:flex; flex-direction:column; gap:10px; } .panel-card,.map-panel,.map-info { width:100%; } .marine-weather-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .weather-card,.summary-card { padding:10px; } .summary-grid { grid-template-columns:1fr; } .map-panel .leaflet-container { height:480px!important; } .event-table { font-size:.86rem; } }
     """)
@@ -281,11 +408,17 @@ def Page():
             solara.Button("即時監測", on_click=lambda: set_active_tab(0), color="#073b5c" if active_tab == 0 else None, outlined=active_tab != 0)
             solara.Button("海岸遊憩地圖", on_click=lambda: set_active_tab(1), color="#073b5c" if active_tab == 1 else None, outlined=active_tab != 1)
             solara.Button("潮汐預報", on_click=lambda: set_active_tab(2), color="#073b5c" if active_tab == 2 else None, outlined=active_tab != 2)
+            solara.Button("長浪監測", on_click=lambda: set_active_tab(3), color="#073b5c" if active_tab == 3 else None, outlined=active_tab != 3)
         with solara.Div(classes=["page-content"]):
             if active_tab == 0:
-                MarineTab(marine_snapshot, tide_snapshot, set_marine_snapshot)
+                MarineTab(marine_snapshot, tide_snapshot, set_marine_snapshot,
+                          wave_snapshot, lambda: set_active_tab(3))
             elif active_tab == 1:
                 MapTab(selected_id, set_selected_id, show_attractions, set_show_attractions,
-                        show_station, set_show_station, show_coral, set_show_coral)
-            else:
+                       show_station, set_show_station, show_coral, set_show_coral,
+                       show_wave_watch, set_show_wave_watch, wave_snapshot,
+                       wave_selected, set_wave_selected)
+            elif active_tab == 2:
                 TideTab(tide_snapshot, set_tide_snapshot)
+            else:
+                WaveWatchTab(wave_snapshot, set_wave_snapshot)

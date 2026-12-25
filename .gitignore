@@ -8,3 +8,7 @@ __pycache__/
 .cache/
 data/raw/marine/*.json
 data/raw/marine/**/*.json
+data/raw/marine/*.zip
+data/raw/marine/**/*.kmz
+data/raw/marine/**/*.kml
+data/processed/marine/tdx_wave_watch_*.geojson
