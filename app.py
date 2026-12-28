@@ -13,6 +13,7 @@ from services.tide_api import get_tide_data, upcoming_events
 from services.wave_watch_api import API_URL_DEFAULT as WAVE_WATCH_API_URL, get_wave_watch_data
 from services.spatial_analysis import analyze_spatial_data
 from services import wave_orientation
+from services.marine_history_ui import HistoryTab
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data" / "processed"
@@ -701,9 +702,29 @@ def Page():
     .method-details p { margin:10px 0 4px; }
     .spatial-map-panel .leaflet-container { width:100%!important; min-width:0!important; max-width:100%!important; }
     .table-wrap { overflow-x:auto; }
+    .history-controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; align-items:end; margin:10px 0 14px; }
+    .history-controls > *,.history-panel { min-width:0; }
+    .history-panel { border:1px solid #d8e8ef; border-radius:10px; padding:10px; background:#fff; }
+    .history-chart-grid,.history-rose-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; width:100%; min-width:0; margin:8px 0 16px; }
+    .history-chart { display:block; width:100%; height:auto; }
+    .history-axis { fill:#526c7a; font-size:11px; }
+    .history-unit { fill:#526c7a; font-size:12px; }
+    .history-sector { fill:#334e5c; font-size:10px; }
+    .history-rose { display:block; width:min(100%,390px); height:auto; margin:0 auto; }
+    .history-rose-center { fill:#073b5c; font-weight:700; font-size:11px; }
+    .history-empty-chart { padding:18px; color:#526c7a; background:#f7fafc; border-radius:8px; }
+    .history-table-wrap { width:100%; overflow-x:auto; margin:8px 0 14px; }
+    .history-table { width:100%; min-width:690px; border-collapse:collapse; font-size:.86rem; }
+    .history-table th,.history-table td { border-bottom:1px solid #d8e8ef; padding:7px 8px; text-align:left; white-space:nowrap; }
+    .history-table th { color:#073b5c; background:#f2f8fc; }
+    .rose-counts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin:8px 0; }
+    .rose-counts > div { display:flex; justify-content:space-between; gap:5px; padding:5px 7px; border-radius:6px; background:#f2f8fc; font-size:.8rem; }
+    .rose-counts span { text-align:right; }
+    .history-pagination { display:flex; align-items:center; justify-content:center; gap:12px; padding:6px 0 16px; }
+    .history-page-range { color:#526c7a; font-size:.85rem; margin:4px 0; }
     @media(max-width:1050px) { .spatial-layout { grid-template-columns:minmax(0,1.86fr) minmax(250px,1fr); } }
     @media(max-width:1050px) { .marine-weather-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
-    @media(max-width:760px) { .site-shell { padding:9px; } .site-header { padding:16px; } .map-layout { display:flex; flex-direction:column; gap:10px; } .panel-card,.map-panel,.map-info,.spatial-map-panel,.spatial-info-panel,.spatial-results { width:100%; } .spatial-layout { grid-template-columns:minmax(0,1fr); gap:10px; } .spatial-control-grid { grid-template-columns:minmax(0,1fr); gap:6px; } .marine-weather-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .weather-card,.summary-card { padding:10px; } .summary-grid { grid-template-columns:1fr; } .map-panel .leaflet-container,.spatial-map-panel .leaflet-container { height:480px!important; } .event-table { font-size:.76rem; } .distance-table { min-width:620px; } .legend-item { margin:3px 7px 3px 0; } }
+    @media(max-width:760px) { .site-shell { padding:9px; } .site-header { padding:16px; } .map-layout { display:flex; flex-direction:column; gap:10px; } .panel-card,.map-panel,.map-info,.spatial-map-panel,.spatial-info-panel,.spatial-results { width:100%; } .spatial-layout { grid-template-columns:minmax(0,1fr); gap:10px; } .spatial-control-grid,.history-controls { grid-template-columns:minmax(0,1fr); gap:6px; } .history-chart-grid,.history-rose-grid { grid-template-columns:minmax(0,1fr); gap:9px; } .rose-counts { grid-template-columns:repeat(2,minmax(0,1fr)); } .marine-weather-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .weather-card,.summary-card { padding:10px; } .summary-grid { grid-template-columns:1fr; } .map-panel .leaflet-container,.spatial-map-panel .leaflet-container { height:480px!important; } .event-table { font-size:.76rem; } .distance-table { min-width:620px; } .legend-item { margin:3px 7px 3px 0; } }
     """)
     with solara.Div(classes=["site-shell"]):
         with solara.Div(classes=["site-header"]):
@@ -715,6 +736,7 @@ def Page():
             solara.Button("潮汐預報", on_click=lambda: set_active_tab(2), color="#073b5c" if active_tab == 2 else None, outlined=active_tab != 2)
             solara.Button("長浪監測", on_click=lambda: set_active_tab(3), color="#073b5c" if active_tab == 3 else None, outlined=active_tab != 3)
             solara.Button("空間分析", on_click=lambda: set_active_tab(4), color="#073b5c" if active_tab == 4 else None, outlined=active_tab != 4)
+            solara.Button("歷史海象分析", on_click=lambda: set_active_tab(5), color="#073b5c" if active_tab == 5 else None, outlined=active_tab != 5)
         with solara.Div(classes=["page-content"]):
             if active_tab == 0:
                 MarineTab(marine_snapshot, tide_snapshot, set_marine_snapshot,
@@ -728,7 +750,7 @@ def Page():
                 TideTab(tide_snapshot, set_tide_snapshot)
             elif active_tab == 3:
                 WaveWatchTab(wave_snapshot, set_wave_snapshot)
-            else:
+            elif active_tab == 4:
                 SpatialAnalysisTab(spatial_selected_id, set_spatial_selected_id,
                                    show_spatial_buffers, set_show_spatial_buffers,
                                    show_spatial_line, set_show_spatial_line,
@@ -736,3 +758,5 @@ def Page():
                                    simulated_wave_direction, set_simulated_wave_direction,
                                    coastal_scale, set_coastal_scale,
                                    show_coastal_orientation, set_show_coastal_orientation)
+            else:
+                HistoryTab()
