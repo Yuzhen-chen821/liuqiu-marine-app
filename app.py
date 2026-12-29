@@ -90,15 +90,15 @@ def wave_feature_collection(snapshot):
     }
 
 
-def tide_chart_svg(events, now=None):
+def tide_chart_svg(events, now=None, *, mobile=False):
     """繪製未來 48 小時實際事件點，每 6 小時刻度並顯示零潮高基準線。"""
     if not events:
         return "<div class='tide-chart-empty'>未來 48 小時沒有可顯示的預報事件。</div>"
     tz = ZoneInfo("Asia/Taipei")
     now = (now or datetime.now(tz)).astimezone(tz)
     end = now + timedelta(hours=48)
-    width, height = 960, 300
-    left, right, top, bottom = 86, 24, 24, 64
+    width, height = (420, 285) if mobile else (960, 300)
+    left, right, top, bottom = (66, 14, 20, 58) if mobile else (86, 24, 24, 64)
     plot_width, plot_height = width - left - right, height - top - bottom
     values = [event["height_cm"] for event in events if event.get("height_cm") is not None]
     low = min([0, *values])
@@ -116,8 +116,10 @@ def tide_chart_svg(events, now=None):
     zero_y = top + (high / (high - low)) * plot_height
     parts.append(f"<line x1='{left}' y1='{zero_y:.1f}' x2='{width-right}' y2='{zero_y:.1f}' stroke='#58717d' stroke-dasharray='5 4' stroke-width='1.5'/>")
     parts.append(f"<text x='{width-right-3}' y='{zero_y-5:.1f}' text-anchor='end' font-size='10' fill='#526c7a'>0 cm</text>")
-    parts.append(f"<text x='16' y='{top + plot_height/2:.1f}' transform='rotate(-90 16 {top + plot_height/2:.1f})' text-anchor='middle' font-size='12' fill='#526c7a'>潮高（cm，相對當地平均海平面）</text>")
-    for tick in range(0, 49, 6):
+    axis_label = "潮高（cm）" if mobile else "潮高（cm，相對當地平均海平面）"
+    parts.append(f"<text x='16' y='{top + plot_height/2:.1f}' transform='rotate(-90 16 {top + plot_height/2:.1f})' text-anchor='middle' font-size='12' fill='#526c7a'>{axis_label}</text>")
+    tick_step = 12 if mobile else 6
+    for tick in range(0, 49, tick_step):
         x = left + plot_width * tick / 48
         label = (now + timedelta(hours=tick)).strftime("%m/%d %H:%M")
         parts.append(f"<line x1='{x:.1f}' y1='{top+plot_height}' x2='{x:.1f}' y2='{top+plot_height+4}' stroke='#647b86'/>")
@@ -373,11 +375,20 @@ def TideTab(snapshot, set_snapshot):
     )
     solara.Markdown("#### 未來 48 小時滿乾潮事件（僅繪製官方事件點，非逐時潮高）")
     with solara.Div(classes=["chart-wrap"]):
-        solara.Markdown(tide_chart_svg(future["events_48h"]))
+        solara.Markdown(
+            "<div class='chart-variants'>"
+            f"<div class='chart-desktop'>{tide_chart_svg(future['events_48h'])}</div>"
+            f"<div class='chart-mobile'>{tide_chart_svg(future['events_48h'], mobile=True)}</div>"
+            "</div>"
+        )
     rows = ["<div class='table-wrap'><table class='event-table'><thead><tr><th>臺灣時間</th><th>事件</th><th>潮高（cm）</th></tr></thead><tbody>"]
     for event in future["events_48h"]:
         color = "#1687d9" if event["tide"] == "滿潮" else "#e07829"
-        rows.append(f"<tr><td>{escape(event_time(event['datetime']))}</td><td><span style='color:{color};font-weight:700'>{escape(event['tide'])}</span></td><td>{escape(event_height(event))}</td></tr>")
+        rows.append(
+            f"<tr><td data-label='臺灣時間'>{escape(event_time(event['datetime']))}</td>"
+            f"<td data-label='事件'><span style='color:{color};font-weight:700'>{escape(event['tide'])}</span></td>"
+            f"<td data-label='潮高（cm）'>{escape(event_height(event))}</td></tr>"
+        )
     if not future["events_48h"]:
         rows.append("<tr><td colspan='3'>未來 48 小時沒有可顯示事件。</td></tr>")
     rows.append("</tbody></table></div>")
@@ -418,7 +429,7 @@ def WaveWatchTab(snapshot, set_snapshot):
             ("原始監測更新時間（保留原文）", escape(monitoring.get("raw_update_time") or "未提供")),
             ("API 最後成功擷取時間", event_time(snapshot.get("last_successful_fetch_at"))),
         ]
-        rows_html = "<div class='table-wrap'><table class='event-table'><tbody>" + "".join(
+        rows_html = "<div class='table-wrap'><table class='event-table key-value-table'><tbody>" + "".join(
             f"<tr><th>{escape(label)}</th><td>{value}</td></tr>" for label, value in rows
         ) + "</tbody></table></div>"
         solara.Markdown(rows_html)
@@ -565,9 +576,12 @@ def SpatialAnalysisTab(selected_key, set_selected_key, show_buffers, set_show_bu
     for row in rows:
         selected_mark = " class='selected-distance-row'" if row["id"] == selected_id else ""
         distance_table.append(
-            f"<tr{selected_mark}><td>{escape(row['name'])}</td><td>{row['distance_m']:.2f}</td>"
-            f"<td>{row['distance_km']:.3f}</td><td>{'是' if row['within_1km'] else '否'}</td>"
-            f"<td>{'是' if row['within_2km'] else '否'}</td><td>{'是' if row['within_3km'] else '否'}</td></tr>"
+            f"<tr{selected_mark}><td data-label='景點'>{escape(row['name'])}</td>"
+            f"<td data-label='公尺'>{row['distance_m']:.2f}</td>"
+            f"<td data-label='公里'>{row['distance_km']:.3f}</td>"
+            f"<td data-label='≤1 km'>{'是' if row['within_1km'] else '否'}</td>"
+            f"<td data-label='≤2 km'>{'是' if row['within_2km'] else '否'}</td>"
+            f"<td data-label='≤3 km'>{'是' if row['within_3km'] else '否'}</td></tr>"
         )
     distance_table.append("</tbody></table></div>")
 
@@ -589,8 +603,12 @@ def SpatialAnalysisTab(selected_key, set_selected_key, show_buffers, set_show_bu
         else:
             blocked_text = "未超過交長門檻"
         angle_table.append(
-            f"<tr{selected_mark}><td>{escape(row['name'])}</td><td>{row['distance_to_proxy_m']:.1f}</td>"
-            f"<td>{normal_text}</td><td>{wave_text}</td><td>{angle_text}</td><td>{blocked_text}</td></tr>"
+            f"<tr{selected_mark}><td data-label='景點'>{escape(row['name'])}</td>"
+            f"<td data-label='代理岸線距離 m'>{row['distance_to_proxy_m']:.1f}</td>"
+            f"<td data-label='海岸向海方位°'>{normal_text}</td>"
+            f"<td data-label='波浪來向°'>{wave_text}</td>"
+            f"<td data-label='最小夾角°'>{angle_text}</td>"
+            f"<td data-label='探索性幾何阻隔'>{blocked_text}</td></tr>"
         )
     angle_table.append("</tbody></table></div>")
     dafu_spatial_row = next((row for row in rows if "大福" in str(row.get("name", ""))), None)
@@ -773,14 +791,15 @@ def Page():
 
     solara.Title("小琉球海象與海岸遊憩安全監控平台")
     solara.Style("""
-    html, body, #root, #solara-main { width:100%; max-width:100%; }
+    html, body, #root, #solara-main, .v-application, .v-application__wrap, .v-main { width:100%; max-width:100%; min-width:0; }
     *, *::before, *::after { box-sizing:border-box; }
     .site-shell { width:100%; max-width:1440px; margin:0 auto; padding:16px; min-width:0; }
     .site-header { background:#073b5c; color:#fff; border-radius:14px; padding:20px 24px; margin-bottom:14px; }
     .site-header h1 { color:#fff; margin:0 0 4px; font-size:clamp(1.35rem,2.4vw,2rem); line-height:1.25; }
     .site-header p { color:#c7e7f5; margin:0; }
-    .page-navigation { display:flex; flex-wrap:wrap; gap:8px; width:100%; margin:0 0 14px; padding:10px; background:#eaf5fa; border-radius:12px; }
-    .page-navigation .v-btn { min-width:0; }
+    .page-navigation { display:flex; flex-wrap:wrap; gap:8px; width:100%; min-width:0; margin:0 0 14px; padding:10px; background:#eaf5fa; border-radius:12px; }
+    .page-navigation .v-btn { min-width:0; max-width:100%; }
+    .page-navigation .v-btn__content { white-space:normal; text-align:center; }
     .page-content { display:block; width:100%; max-width:100%; min-width:0; }
     .marine-weather-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; margin:10px 0 16px; }
     .weather-card,.summary-card { min-width:0; background:#f0f8fc; border:1px solid #d5eaf3; border-radius:11px; padding:12px; }
@@ -791,19 +810,20 @@ def Page():
     .summary-card strong { display:block; margin:5px 0 2px; }
     .high-tide { border-left:5px solid #1687d9; }
     .low-tide { border-left:5px solid #e07829; }
-    .map-layout { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(280px,1fr); gap:14px; align-items:start; min-width:0; }
+    .map-layout { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(280px,1fr); gap:14px; align-items:start; min-width:0; width:100%; max-width:100%; }
     .panel-card { min-width:0; border:1px solid #d8e8ef; border-radius:12px; padding:14px; background:#fff; }
     .map-panel { min-width:0; }
     .layer-controls { display:flex; flex-wrap:wrap; gap:2px 14px; align-items:center; }
     .layer-controls .v-input { margin:0!important; padding:0!important; min-width:0; }
     .layer-controls .v-selection-control { min-height:34px!important; }
     .map-panel .jupyter-widgets,.map-panel .widget-subarea,.map-panel .leaflet-container { width:100%!important; min-width:0!important; max-width:100%!important; }
-    .map-panel .jupyter-widgets { flex:1 1 0!important; }
-    .chart-wrap,.table-wrap { width:100%; min-width:0; }
+    .map-panel .jupyter-widgets { flex:1 1 auto!important; }
+    .map-panel .jp-OutputArea,.map-panel .jp-OutputArea-child,.map-panel .widget-container,.spatial-map-panel .jp-OutputArea,.spatial-map-panel .jp-OutputArea-child,.spatial-map-panel .widget-container { width:100%!important; min-width:0!important; max-width:100%!important; }
+    .chart-wrap,.table-wrap { display:block; width:100%; min-width:0; max-width:100%; }
     .tide-chart { display:block; width:100%; height:auto; }
     .tide-chart-empty { padding:18px; color:#526c7a; background:#f7fafc; border-radius:8px; }
-    .event-table { width:100%; border-collapse:collapse; margin:8px 0; font-size:.94rem; }
-    .event-table th,.event-table td { border-bottom:1px solid #d8e8ef; text-align:left; padding:8px 6px; }
+    .event-table { width:100%; max-width:100%; table-layout:fixed; border-collapse:collapse; margin:8px 0; font-size:.94rem; }
+    .event-table th,.event-table td { border-bottom:1px solid #d8e8ef; text-align:left; padding:8px 6px; white-space:normal; overflow-wrap:anywhere; }
     .wave-summary-card { margin:8px 0; padding:13px; border:1px solid #c9dce8; border-left:5px solid #1463c5; border-radius:10px; background:#f2f8fc; }
     .wave-summary-card strong { color:#073b5c; }
     .spatial-page { display:flex; flex-direction:column; gap:14px; width:100%; min-width:0; }
@@ -826,21 +846,29 @@ def Page():
     .method-details summary { cursor:pointer; color:#073b5c; font-weight:700; }
     .method-details p { margin:10px 0 4px; }
     .spatial-map-panel .leaflet-container { width:100%!important; min-width:0!important; max-width:100%!important; }
-    .table-wrap { overflow-x:auto; }
     .history-controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; align-items:end; margin:10px 0 14px; }
     .history-controls > *,.history-panel { min-width:0; }
     .history-panel { border:1px solid #d8e8ef; border-radius:10px; padding:10px; background:#fff; }
     .history-chart-grid,.history-rose-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; width:100%; min-width:0; margin:8px 0 16px; }
     .history-chart { display:block; width:100%; height:auto; }
+    .chart-mobile { display:none; }
+    .chart-desktop,.chart-mobile { width:100%; min-width:0; max-width:100%; }
+    .coastal-mobile-cards { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+    .coastal-mobile-card { min-width:0; padding:10px; border:1px solid #d8e8ef; border-radius:9px; background:#fff; }
+    .coastal-mobile-card h4 { margin:0 0 3px; color:#073b5c; }
+    .coastal-mobile-card p { margin:0 0 7px; color:#526c7a; font-size:.8rem; }
+    .coastal-bin { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:4px 0; border-top:1px solid #edf2f5; font-size:.78rem; }
+    .coastal-bin span { display:inline-flex; align-items:center; gap:6px; }
+    .coastal-bin i { display:inline-block; width:11px; height:11px; border-radius:2px; }
     .history-axis { fill:#526c7a; font-size:11px; }
     .history-unit { fill:#526c7a; font-size:12px; }
     .history-sector { fill:#334e5c; font-size:10px; }
     .history-rose { display:block; width:min(100%,390px); height:auto; margin:0 auto; }
     .history-rose-center { fill:#073b5c; font-weight:700; font-size:11px; }
     .history-empty-chart { padding:18px; color:#526c7a; background:#f7fafc; border-radius:8px; }
-    .history-table-wrap { width:100%; overflow-x:auto; margin:8px 0 14px; }
-    .history-table { width:100%; min-width:690px; border-collapse:collapse; font-size:.86rem; }
-    .history-table th,.history-table td { border-bottom:1px solid #d8e8ef; padding:7px 8px; text-align:left; white-space:nowrap; }
+    .history-table-wrap { display:block; width:100%; max-width:100%; min-width:0; margin:8px 0 14px; }
+    .history-table { width:100%; max-width:100%; min-width:0; table-layout:fixed; border-collapse:collapse; font-size:.86rem; }
+    .history-table th,.history-table td { border-bottom:1px solid #d8e8ef; padding:7px 8px; text-align:left; white-space:normal; overflow-wrap:anywhere; }
     .history-table th { color:#073b5c; background:#f2f8fc; }
     .rose-counts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin:8px 0; }
     .rose-counts > div { display:flex; justify-content:space-between; gap:5px; padding:5px 7px; border-radius:6px; background:#f2f8fc; font-size:.8rem; }
@@ -849,7 +877,49 @@ def Page():
     .history-page-range { color:#526c7a; font-size:.85rem; margin:4px 0; }
     @media(max-width:1050px) { .spatial-layout { grid-template-columns:minmax(0,1.86fr) minmax(250px,1fr); } }
     @media(max-width:1050px) { .marine-weather-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
-    @media(max-width:760px) { .site-shell { padding:9px; } .site-header { padding:16px; } .map-layout { display:flex; flex-direction:column; gap:10px; } .panel-card,.map-panel,.map-info,.spatial-map-panel,.spatial-info-panel,.spatial-results { width:100%; } .spatial-layout { grid-template-columns:minmax(0,1fr); gap:10px; } .spatial-control-grid,.history-controls { grid-template-columns:minmax(0,1fr); gap:6px; } .history-chart-grid,.history-rose-grid { grid-template-columns:minmax(0,1fr); gap:9px; } .rose-counts { grid-template-columns:repeat(2,minmax(0,1fr)); } .marine-weather-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .weather-card,.summary-card { padding:10px; } .summary-grid { grid-template-columns:1fr; } .map-panel .leaflet-container,.spatial-map-panel .leaflet-container { height:480px!important; } .event-table { font-size:.76rem; } .distance-table { min-width:620px; } .legend-item { margin:3px 7px 3px 0; } }
+    @media(max-width:760px) {
+      .site-shell { padding:9px; }
+      .site-header { padding:16px; }
+      .page-navigation { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; padding:8px; }
+      .page-navigation .v-btn { width:100%; min-height:42px; height:auto!important; padding:6px 8px!important; }
+      .map-layout { display:flex; flex-direction:column; gap:10px; }
+      .panel-card,.map-panel,.map-info,.spatial-map-panel,.spatial-info-panel,.spatial-results { width:100%; max-width:100%; min-width:0; }
+      .spatial-layout { grid-template-columns:minmax(0,1fr); gap:10px; }
+      .spatial-control-grid,.history-controls { grid-template-columns:minmax(0,1fr); gap:6px; }
+      .history-chart-grid,.history-rose-grid { grid-template-columns:minmax(0,1fr); gap:9px; }
+      .rose-counts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .marine-weather-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+      .weather-card,.summary-card { padding:10px; }
+      .summary-grid { grid-template-columns:1fr; }
+      .map-panel .leaflet-container,.spatial-map-panel .leaflet-container { width:100%!important; min-width:0!important; max-width:100%!important; height:420px!important; }
+      .jupyter-widgets,.widget-subarea,.leaflet-container,.leaflet-control-container { max-width:100%; }
+      .event-table,.history-table { display:block; width:100%; min-width:0; }
+      .event-table thead,.history-table thead { display:none; }
+      .event-table tbody,.history-table tbody { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; width:100%; }
+      .event-table tr,.history-table tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0; width:100%; min-width:0; border:1px solid #d8e8ef; border-radius:8px; background:#fff; overflow-wrap:anywhere; }
+      .event-table td,.event-table th,.history-table td,.history-table th { display:block; min-width:0; padding:8px; border-bottom:1px solid #e5eef2; font-size:.82rem; white-space:normal; overflow-wrap:anywhere; word-break:normal; }
+      .event-table td::before,.history-table td::before { display:block; margin-bottom:3px; color:#526c7a; font-size:.72rem; font-weight:700; content:attr(data-label); }
+      .key-value-table tr { grid-template-columns:minmax(0,1fr); }
+      .key-value-table th { color:#073b5c; background:#f2f8fc; }
+      .distance-table { table-layout:auto; font-size:.82rem; }
+      .history-pagination { flex-wrap:wrap; }
+      .legend-item { margin:3px 7px 3px 0; white-space:normal; }
+      .site-shell,.page-content,.map-layout,.spatial-page,.spatial-layout,.history-controls,.history-chart-grid,.history-rose-grid { min-width:0; max-width:100%; }
+    }
+    @media(max-width:900px) {
+      .history-chart-grid,.history-rose-grid { grid-template-columns:minmax(0,1fr); }
+    }
+    @media(max-width:600px) {
+      .chart-desktop { display:none; }
+      .chart-mobile { display:block; }
+    }
+    @media(max-width:380px) {
+      .site-shell { padding:7px; }
+      .site-header { padding:13px; }
+      .panel-card { padding:10px; }
+      .event-table tr,.history-table tr { grid-template-columns:minmax(0,1fr); }
+      .event-table td,.event-table th,.history-table td,.history-table th { padding:7px 8px; }
+    }
     """)
     with solara.Div(classes=["site-shell"]):
         with solara.Div(classes=["site-header"]):

@@ -78,7 +78,7 @@ V4.2–V4.3.1 的版本整合程式範圍如下：
 
 六個頁面的點位 GeoJSON、V3.0 空間分析成果及 V3.2 海岸朝向代理成果已由既有 `data/processed/` 追蹤；V4.2 衍生分析由程式根據 DuckDB 和 `coastal_orientation.csv` 計算，不需 API。歷史頁在無 DB 時有程式層缺檔提示和單元測試。`import app` 僅證明模組可匯入，不等於六個頁面都已在瀏覽器完成載入。
 
-本次可見的 localhost 8791 瀏覽器畫面顯示空間分析頁，頁面寬度與文件寬度都是 1280 px（無水平溢出）。本次對「歷史海象分析」頁籤的瀏覽器點擊沒有切換頁面，因此沒有把六頁載入標示為通過；需以最新工作樹程式重新啟動後再逐頁驗證。手機 viewport、真實多人、含 TDX 資料的重疊點位選取皆未實測。
+上一輪 localhost 8791 顯示的空間分析 DOM 是瀏覽器保留的舊畫面；本次查到 8791 沒有可用的 HTTP listener，點擊「歷史海象分析」後內容未變，故不是有效的即時頁籤測試，也不能用當時 1280 px 的寬度讀值當成桌面版通過證據。
 
 ## 6. 機密、API 快取與安全保底
 
@@ -105,6 +105,22 @@ V4.2–V4.3.1 的版本整合程式範圍如下：
 | API | 未測；環境變數未設定 |
 | 瀏覽器 | 空間分析頁可見；1280 px 文件寬度等於 viewport；頁籤點擊未切換，不能宣稱六頁瀏覽器測試通過 |
 
+### 本次 V5.0 最終驗收補充（2026-12-29）
+
+| 項目 | 實際結果 |
+|---|---|
+| 8791 既有頁籤故障診斷 | 瀏覽器舊頁仍保留 UI DOM，但後端已無法回應；頁籤點擊沒有伺服器端互動回應。曾嘗試啟動同埠時收到 WinError 10048，後續查詢未能確認原占用程序，因此沒有終止任何未知程序。 |
+| 最新程式本機啟動 | 在空出的 8792 執行 `.venv` 的 Solara production 啟動命令；Solara 載入前端 bundle 時對 `cdn.jsdelivr.net` DNS 解析失敗，本機 HTTP 請求逾時，未進入可互動頁面。已停止本次無法完成啟動的程序。 |
+| 六頁 desktop/mobile 操作 | 未測。因無可操作的 live browser session，六頁導覽、地圖點選、圖層切換、日期篩選與手機寬度都不能標為通過。 |
+| 兩個獨立瀏覽器 session | 未測。單元測試仍驗證 session-local selection state；但沒有兩個實際瀏覽器 session 的互動證據。 |
+| API 快取共享與重疊點 | 模組單元測試覆蓋各服務 cache/single-flight；本次四個憑證變數均未設定，沒有 live CWA／TDX 呼叫，無法驗證兩個 session 的實際共用快取或 CWA／TDX 重疊點點選。 |
+| 缺少歷史 DB | 現有單元測試 `test_empty_date_range_and_missing_database_are_explicit` 通過，驗證缺檔狀態呈現；`import app` 通過。沒有在可互動瀏覽器中驗證其餘頁面。 |
+| Git remote | `git remote -v` 無輸出，目前沒有設定 remote。 |
+| 追蹤資料檢查 | 沒有追蹤 `.env`／憑證、CWA 歷史 ZIP、DuckDB 或 WAL。**既有追蹤檔 `data/raw/Attraction-json.zip` 是先前旅遊景點原始 ZIP，本次未新增或移除它；因此若要求整個歷史 repository 完全不含任何原始 ZIP，此條仍不符合。** `.dockerignore` 排除整個 `data/raw/`，該檔不進 Docker context。 |
+| 工作樹 | V4.3 stdout/stderr、V4.3 unittest 輸出與 V5.0 unittest 輸出仍未追蹤，沒有加入 commit。 |
+
+本次 83 項 unittest 重新執行結果：`Ran 83 tests in 2.694s — OK`。`compileall`、`pip check`（No broken requirements found）及 `import app` 也重新通過。測試中的 malformed KML fixture 會產生一個唯一檔名的 ignored ZIP，沒有覆寫任何既有 raw file。
+
 完整 unittest 終端輸出另存本機 `reports/v50_unit_test_output.txt`，該輸出檔不納入版本提交。
 
 ## 8. Git 整合與版本標籤
@@ -123,4 +139,19 @@ V4.3.1 整合 commit：`ebaa58d813ffbfd8cc315ae33fa57f7d2ca630ba`。
 2. 重新啟動最新程式並在瀏覽器逐頁驗證六個頁面。完成手機 viewport、水平溢出、重疊點位及多人 session 測試。
 3. 安裝/使用 Docker 可用環境驗證 image build、`PORT` 啟動與乾淨 image 的全頁載入；目前沒有 Docker CLI。
 4. 若授權核准，才新增 CSV、離線 initializer、SHA-256/來源說明與 Docker build-time DB 建置，重跑 721/717/日期及 V4.2 等值驗證後，另行明確 stage 必要資料。
-5. GitHub push 與 Render 部署均未執行；本報告不代表部署已驗收。
+5. GitHub push 與 Render 部署均未執行；本報告不代表部署已驗收。六頁 live browser、手機模擬、雙 session 與 live API 驗證目前均未通過驗收，原因是 localhost 前端 bundle 的 CDN DNS 失敗且 API 憑證未設定。
+
+## 10. V4.3.2 本機驗收與版本保存更新（2026-12-29）
+
+使用者回報 390×932 px 手機模擬畫面已驗收導覽兩欄三列、即時海象卡片兩欄、地圖隨容器調整及景點選取。這是使用者提供的本機畫面結果；未提供截圖檔或 `scrollWidth`／`clientWidth` 測量值。320、375、430、768、1280、1920 px viewport，六頁逐頁完整溢出／裁切檢查及真實手機仍列為未驗證。詳見 `reports/v432_responsive_validation.md`。
+
+本次以專題 `.venv` 執行 `python -m unittest discover -s tests -v`，87 項通過；`compileall -q app.py services tests scripts`、`import app` 與 `git diff --check` 通過。這些程式檢查不能代替尚未完成的 viewport 寬度量測或真實手機驗收。
+
+### `Attraction-json.zip` 必要性與授權
+
+- 檔案：`data/raw/Attraction-json.zip`，本機大小 3,016,992 bytes；標準函式庫 `zipfile` 可開啟，`testzip()` 結果為 `None`。它是既有 tracked file，不是 V4.3.2 新增檔案。
+- 用途：`tests/extract_attractions.py` 以 ZIP 內的 `AttractionList.json` 重現琉球鄉 CSV 與景點 GeoJSON；Solara 執行時讀取 `data/processed/`，不需要此 ZIP。
+- 授權：政府資料開放平臺資料集 7777 的資料資源頁明確標示「政府資料開放授權條款－第1版」及免費，資料提供機關為交通部觀光署；授權條款允許重製、散布、公開傳輸及改作，但使用時須依條款標示資料提供機關及來源。來源：[資料集 7777](https://data.gov.tw/dataset/7777)、[政府資料開放授權條款第1版](https://data.gov.tw/license)。
+- 本次提交範圍不包含該 ZIP，也不改變其 Git 追蹤狀態。若日後另行評估移除既有 raw 檔或在新的公開位置再散布，需保留上述來源與授權標示；這不影響本次 V4.3.2 commit。觀光署資料集本身的授權已在官方資料頁明確標示，未列為授權未確認項目。
+
+本次只將必要的程式、README、響應式測試及報告變更列入明確的 staging 清單。API 憑證、原始海象資料、TDX 回應、歷史 DuckDB/WAL、`.venv`、Solara log 與先前測試輸出均不納入。未 push、未部署。

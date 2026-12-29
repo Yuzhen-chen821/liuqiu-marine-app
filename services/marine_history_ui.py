@@ -184,9 +184,9 @@ def _fmt(value: object, digits: int = 2) -> str:
 
 
 def _line_chart_svg(records: list[dict[str, object]], field: str, label: str, unit: str,
-                    value_field: str | None = None) -> str:
-    width, height = 760, 260
-    left, right, top, bottom = 58, 18, 18, 42
+                    value_field: str | None = None, *, mobile: bool = False) -> str:
+    width, height = (360, 245) if mobile else (760, 260)
+    left, right, top, bottom = (46, 10, 18, 38) if mobile else (58, 18, 18, 42)
     inner_w, inner_h = width - left - right, height - top - bottom
     if not records:
         return '<div class="history-empty-chart">所選期間沒有觀測資料。</div>'
@@ -239,7 +239,8 @@ def _line_chart_svg(records: list[dict[str, object]], field: str, label: str, un
             path = " ".join(("M" if i == 0 else "L") + f"{px:.1f},{py:.1f}" for i, (px, py) in enumerate(points))
             parts.append(f'<path d="{path}" fill="none" stroke="#1463c5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>')
     parts.append(f'<line x1="{left}" y1="{top+inner_h}" x2="{width-right}" y2="{top+inner_h}" stroke="#607985"/>')
-    for stamp, anchor in ((first, "start"), ((first + last) / 2, "middle"), (last, "end")):
+    ticks = ((first, "start"), (last, "end")) if mobile else ((first, "start"), ((first + last) / 2, "middle"), (last, "end"))
+    for stamp, anchor in ticks:
         dt = datetime.fromtimestamp(stamp, TAIPEI)
         parts.append(f'<text x="{x(stamp):.1f}" y="{height-12}" text-anchor="{anchor}" class="history-axis">{dt:%m/%d %H:%M}</text>')
     parts.append(f'<text x="{width-right}" y="14" text-anchor="end" class="history-unit">{escape(unit)}</text></svg>')
@@ -282,11 +283,12 @@ def _metrics_html(data: dict[str, object]) -> str:
         note = "方向角度端點" if field.endswith("direction_deg") else ""
         rows.append(
             "<tr>"
-            f"<th>{escape(item['label'])}（{escape(item['unit'])}）</th>"
-            f"<td>{item['valid']}</td><td>{item['missing']}</td>"
-            f"<td>{escape(mean_name)} {_fmt(item['mean'])}{escape(item['unit'])}</td>"
-            f"<td>{_fmt(item['min'])}{escape(item['unit'])}</td><td>{_fmt(item['max'])}{escape(item['unit'])}</td>"
-            f"<td>{note}</td></tr>"
+            f"<th data-label='指標'>{escape(item['label'])}（{escape(item['unit'])}）</th>"
+            f"<td data-label='有效值'>{item['valid']}</td><td data-label='缺值'>{item['missing']}</td>"
+            f"<td data-label='平均／圓形平均'>{escape(mean_name)} {_fmt(item['mean'])}{escape(item['unit'])}</td>"
+            f"<td data-label='最小'>{_fmt(item['min'])}{escape(item['unit'])}</td>"
+            f"<td data-label='最大'>{_fmt(item['max'])}{escape(item['unit'])}</td>"
+            f"<td data-label='註記'>{note}</td></tr>"
         )
     return (
         '<div class="history-table-wrap"><table class="history-table"><thead><tr>'
@@ -302,12 +304,14 @@ def _daily_html(daily: list[dict[str, object]]) -> str:
     for row in daily:
         body.append(
             "<tr>"
-            f"<td>{row['period_start']:%Y-%m-%d}</td><td>{row['observations']}</td>"
-            f"<td>{_fmt(row['mean_wave_height_m'])}</td><td>{_fmt(row['mean_wave_period_s'])}</td>"
-            f"<td>{_fmt(row['circular_mean_wave_direction_deg'],1)}</td>"
-            f"<td>{_fmt(row['mean_wind_speed_ms'])}</td>"
-            f"<td>{_fmt(row['circular_mean_wind_direction_deg'],1)}</td>"
-            f"<td>{_fmt(row['mean_sea_temperature_c'])}</td></tr>"
+            f"<td data-label='日期（臺灣時間）'>{row['period_start']:%Y-%m-%d}</td>"
+            f"<td data-label='觀測筆數'>{row['observations']}</td>"
+            f"<td data-label='平均浪高 m'>{_fmt(row['mean_wave_height_m'])}</td>"
+            f"<td data-label='平均週期 s'>{_fmt(row['mean_wave_period_s'])}</td>"
+            f"<td data-label='波向圓形平均 °'>{_fmt(row['circular_mean_wave_direction_deg'],1)}</td>"
+            f"<td data-label='平均風速 m/s'>{_fmt(row['mean_wind_speed_ms'])}</td>"
+            f"<td data-label='風向圓形平均 °'>{_fmt(row['circular_mean_wind_direction_deg'],1)}</td>"
+            f"<td data-label='平均海溫 °C'>{_fmt(row['mean_sea_temperature_c'])}</td></tr>"
         )
     return (
         '<div class="history-table-wrap"><table class="history-table"><thead><tr>'
@@ -335,9 +339,13 @@ def _raw_table(rows: list[dict[str, object]], page: int, page_size: int = 25) ->
     for row in visible:
         stamp = row["observed_at"].astimezone(TAIPEI).strftime("%Y-%m-%d %H:%M")
         body.append(
-            f"<tr><td>{stamp}</td><td>{_fmt(row['wave_height_m'])}</td><td>{_fmt(row['wave_period_s'])}</td>"
-            f"<td>{_fmt(row['wave_direction_deg'],1)}</td><td>{_fmt(row['wind_speed_ms'])}</td>"
-            f"<td>{_fmt(row['wind_direction_deg'],1)}</td><td>{_fmt(row['sea_temperature_c'])}</td></tr>"
+            f"<tr><td data-label='觀測時間（臺灣）'>{stamp}</td>"
+            f"<td data-label='浪高 m'>{_fmt(row['wave_height_m'])}</td>"
+            f"<td data-label='週期 s'>{_fmt(row['wave_period_s'])}</td>"
+            f"<td data-label='波向 °'>{_fmt(row['wave_direction_deg'],1)}</td>"
+            f"<td data-label='風速 m/s'>{_fmt(row['wind_speed_ms'])}</td>"
+            f"<td data-label='風向 °'>{_fmt(row['wind_direction_deg'],1)}</td>"
+            f"<td data-label='海溫 °C'>{_fmt(row['sea_temperature_c'])}</td></tr>"
         )
     start_n = page * page_size + 1
     end_n = page * page_size + len(visible)
@@ -374,22 +382,48 @@ def _coastal_stack_svg(sites: list[dict[str, object]]) -> str:
     return "".join(parts)
 
 
+def _coastal_stack_mobile_html(sites: list[dict[str, object]]) -> str:
+    cards = []
+    for site in sites:
+        bins = []
+        for index, item in enumerate(site["bins"]):
+            bins.append(
+                f"<div class='coastal-bin'><span><i style='background:{BIN_COLORS[index]}'></i>"
+                f"{escape(item['label'])}</span><strong>{item['count']} 筆 · {item['percent']:.1f}%</strong></div>"
+            )
+        cards.append(
+            "<article class='coastal-mobile-card'>"
+            f"<h4>{escape(str(site['attraction_name']))}</h4>"
+            f"<p>有效觀測 N={site['valid_count']}</p>"
+            + "".join(bins) + "</article>"
+        )
+    return "<div class='coastal-mobile-cards'>" + "".join(cards) + "</div>"
+
+
 def _coastal_stats_html(sites: list[dict[str, object]]) -> str:
-    head = "<div class='history-table-wrap'><table class='history-table'><thead><tr><th>景點</th><th>有效 N</th>"
+    head = "<div class='history-table-wrap'><table class='history-table coastal-stats-table'><thead><tr><th>景點</th><th>有效 N</th>"
     head += "".join(f"<th>{escape(label)} 筆／%</th>" for label in BIN_LABELS)
     head += "<th>平均夾角 °</th><th>中位夾角 °</th></tr></thead><tbody>"
     body = []
     for site in sites:
-        bins = "".join(f"<td>{item['count']}／{item['percent']:.1f}%</td>" for item in site["bins"])
-        body.append(f"<tr><th>{escape(str(site['attraction_name']))}</th><td>{site['valid_count']}</td>{bins}<td>{_fmt(site['mean_angle_deg'])}</td><td>{_fmt(site['median_angle_deg'])}</td></tr>")
+        bins = "".join(
+            f"<td data-label='{escape(label)} 筆／%'>{item['count']}／{item['percent']:.1f}%</td>"
+            for label, item in zip(BIN_LABELS, site["bins"])
+        )
+        body.append(
+            f"<tr><th data-label='景點'>{escape(str(site['attraction_name']))}</th>"
+            f"<td data-label='有效 N'>{site['valid_count']}</td>{bins}"
+            f"<td data-label='平均夾角 °'>{_fmt(site['mean_angle_deg'])}</td>"
+            f"<td data-label='中位夾角 °'>{_fmt(site['median_angle_deg'])}</td></tr>"
+        )
     return head + "".join(body) + "</tbody></table></div>"
 
 
-def _angle_history_svg(site: dict[str, object]) -> str:
+def _angle_history_svg(site: dict[str, object], *, mobile: bool = False) -> str:
     series = site["series"]
     if not series:
         return '<div class="history-empty-chart">所選期間沒有有效波向資料。</div>'
-    width, height, left, right, top, bottom = 900, 300, 55, 20, 25, 45
+    width, height, left, right, top, bottom = (360, 270, 42, 10, 24, 42) if mobile else (900, 300, 55, 20, 25, 45)
     plot_w, plot_h = width - left - right, height - top - bottom
     numeric = [item["observed_at"].timestamp() for item in series]
     min_x, max_x = min(numeric), max(numeric)
@@ -416,6 +450,10 @@ def _angle_history_svg(site: dict[str, object]) -> str:
         stamp = item["observed_at"]
         when = stamp.astimezone(TAIPEI).isoformat(timespec="minutes") if stamp.tzinfo else str(stamp)
         parts.append(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="2.3"><title>{escape(when)}；波向 {item["wave_direction_deg"]:.1f}°；最小夾角 {item["angle_deg"]:.1f}°</title></circle>')
+    first = series[0]["observed_at"].astimezone(TAIPEI)
+    last = series[-1]["observed_at"].astimezone(TAIPEI)
+    parts.append(f'<text x="{left}" y="{height-10}" text-anchor="start" class="axis-label">{first:%m/%d}</text>')
+    parts.append(f'<text x="{width-right}" y="{height-10}" text-anchor="end" class="axis-label">{last:%m/%d}</text>')
     parts.append("</svg>")
     return "".join(parts)
 
@@ -442,11 +480,21 @@ def HistoricalCoastalComparison(start_date: date, end_date: date):
     solara.Select(label="海岸取樣尺度", values=list(SCALES_M), value=scale, on_value=set_scale)
     solara.Markdown("#### 六景點夾角分組（100% 堆疊）")
     solara.Markdown(f"每景點百分比分母為該列有效配對 N={data['valid_wave_direction_count']}；波向缺值已排除。")
-    solara.Markdown(_coastal_stack_svg(sites))
+    solara.Markdown(
+        "<div class='chart-variants'>"
+        f"<div class='chart-desktop'>{_coastal_stack_svg(sites)}</div>"
+        f"<div class='chart-mobile'>{_coastal_stack_mobile_html(sites)}</div>"
+        "</div>"
+    )
     solara.Markdown(_coastal_stats_html(sites))
     solara.Select(label="歷史夾角時間序列景點", values=names, value=selected_name, on_value=set_selected_name)
     solara.Markdown(f"#### {escape(selected_name)}歷史夾角（{scale} m）")
-    solara.Markdown(_angle_history_svg(selected))
+    solara.Markdown(
+        "<div class='chart-variants'>"
+        f"<div class='chart-desktop'>{_angle_history_svg(selected)}</div>"
+        f"<div class='chart-mobile'>{_angle_history_svg(selected, mobile=True)}</div>"
+        "</div>"
+    )
     solara.Markdown("#### 50、100、200 公尺尺度敏感度")
     sensitivity = [next(item for item in data["scales"][scale_item] if item["attraction_name"] == selected_name) for scale_item in SCALES_M]
     solara.Markdown(_coastal_stats_html(sensitivity))
@@ -533,7 +581,12 @@ def HistoryTab():
         for field, (label, unit) in plot_fields.items():
             with solara.Div(classes=["history-panel"]):
                 solara.Markdown(f"#### {label}")
-                solara.Markdown(_line_chart_svg(plot_rows, field, label, unit, value_fields[field]))
+                solara.Markdown(
+                    "<div class='chart-variants'>"
+                    f"<div class='chart-desktop'>{_line_chart_svg(plot_rows, field, label, unit, value_fields[field])}</div>"
+                    f"<div class='chart-mobile'>{_line_chart_svg(plot_rows, field, label, unit, value_fields[field], mobile=True)}</div>"
+                    "</div>"
+                )
 
     solara.Markdown("### 波向與風向玫瑰圖")
     solara.Markdown("每個扇區為 16 方位之一；半徑依該扇區筆數縮放。百分比的分母是該圖有效方向筆數，不是全部觀測時次。")
