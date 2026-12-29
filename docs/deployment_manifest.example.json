@@ -4,7 +4,7 @@
     "marine": {
       "filename": "marine_46714d.json",
       "source_product": "O-B0075-001",
-      "source_url": "https://opendata.cwa.gov.tw/dataset/all/O-B0075-001",
+      "source_url": "https://opendata.cwa.gov.tw/dataset/observation/O-B0075-001",
       "retrieved_at": "YYYY-MM-DDTHH:MM:SS+08:00",
       "license_status": "pending",
       "license_basis": "待資料提供機關確認公開部署及再利用範圍",
@@ -34,13 +34,14 @@
     "history": {
       "filename": "marine_history.csv",
       "source_manifest": "marine_history_manifest.json",
-      "source_product": "O-B0075-001、O-B0075-002",
+      "source_product": "O-B0075-002",
       "source_urls": [
-        "https://opendata.cwa.gov.tw/dataset/all/O-B0075-001",
-        "https://opendata.cwa.gov.tw/dataset/all/O-B0075-002"
+        "https://data.gov.tw/dataset/122138",
+        "https://opendata.cwa.gov.tw/dataset/observation/O-B0075-002"
       ],
       "license_status": "pending",
       "license_basis": "待確認 721 筆精簡歷史資料之公開再散布授權",
+      "attribution": "提供機關、資料年份、資料名稱／產品代碼及授權聲明",
       "sha256": "",
       "source_manifest_sha256": ""
     }

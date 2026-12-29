@@ -213,6 +213,8 @@ def export_snapshot(
             writer.writeheader()
             for db_row in source_rows:
                 formatted = dict(db_row)
+                # 原資料庫記錄可能含工作站絕對路徑；部署快照只保留來源檔名。
+                formatted["source_file"] = Path(str(formatted["source_file"])).name
                 for field in NUMERIC_FIELDS:
                     if formatted[field] is None:
                         formatted[field] = NULL_MARKER
@@ -226,7 +228,7 @@ def export_snapshot(
             "snapshot_format_version": 1,
             "license_confirmed": True,
             "station_id": STATION_ID,
-            "source_urls": SOURCE_URLS,
+            "source_urls": {product: SOURCE_URLS[product] for product in summary["source_products"]},
             "source_products": summary["source_products"],
             "csv_sha256": sha256(temporary_csv.read_bytes()).hexdigest(),
             "snapshot_created_at": datetime.now(timezone.utc).isoformat(),

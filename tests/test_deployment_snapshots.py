@@ -108,12 +108,13 @@ class DeploymentSnapshotTests(unittest.TestCase):
         history_manifest = self.inputs / "marine_history_manifest.json"
         entries["history"] = {
             "filename": csv_path.name, "source_manifest": history_manifest.name,
-            "source_product": "O-B0075-001、O-B0075-002", "source_urls": [
-                "https://opendata.cwa.gov.tw/dataset/all/O-B0075-001",
-                "https://opendata.cwa.gov.tw/dataset/all/O-B0075-002",
+            "source_product": "O-B0075-002", "source_urls": [
+                "https://data.gov.tw/dataset/122138",
+                "https://opendata.cwa.gov.tw/dataset/observation/O-B0075-002",
             ],
             "license_status": "confirmed" if licensed else "pending",
             "license_basis": "合成測試明確標記，非真實資料授權聲明",
+            "attribution": "synthetic test fixture",
             "sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
             "source_manifest_sha256": hashlib.sha256(history_manifest.read_bytes()).hexdigest(),
         }
@@ -140,6 +141,26 @@ class DeploymentSnapshotTests(unittest.TestCase):
             build_bundle(self.inputs, self.manifest_path, self.output, self.db_path, expected_history=expected)
         self.assertFalse(self.output.exists())
         self.assertFalse(self.db_path.exists())
+
+    def test_history_only_manifest_builds_database_without_other_snapshot_services(self):
+        expected = self._write_bundle(licensed=True)
+        manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+        manifest["datasets"] = {"history": manifest["datasets"]["history"]}
+        self.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        for name in ("marine_46714d.json", "tide_liuqiu.json", "wave_watch_liuqiu.zip"):
+            (self.inputs / name).unlink()
+        with mock.patch.object(marine_api, "_request_latest", side_effect=AssertionError("API called")), \
+             mock.patch.object(tide_api, "get_tide_data", side_effect=AssertionError("API called")), \
+             mock.patch.object(wave_watch_api, "_request_archive", side_effect=AssertionError("API called")), \
+             mock.patch.object(wave_watch_api, "_request_token", side_effect=AssertionError("token called")):
+            result = build_bundle(self.inputs, self.manifest_path, self.output, self.db_path,
+                                  expected_history=expected)
+        self.assertEqual(result["snapshot_files"], 0)
+        self.assertEqual(result["history_records"], 1)
+        self.assertFalse((self.output / "marine_46714d.json").exists())
+        self.assertTrue((self.output / "deployment_manifest.json").is_file())
+        self.assertTrue((self.output / "marine_history_manifest.json").is_file())
+        self.assertTrue(self.db_path.is_file())
 
     def test_authorized_synthetic_bundle_builds_offline_and_preserves_history_rows(self):
         expected = self._write_bundle(licensed=True)

@@ -499,7 +499,9 @@ def HistoricalCoastalComparison(start_date: date, end_date: date):
     sensitivity = [next(item for item in data["scales"][scale_item] if item["attraction_name"] == selected_name) for scale_item in SCALES_M]
     solara.Markdown(_coastal_stats_html(sensitivity))
     solara.Markdown(
-        "資料來源：CWA O-B0075 歷史資料庫（浮標 46714D，波浪來向）；V3.2 六景點代理海岸朝向成果。"
+        "資料來源：交通部中央氣象署，2026 年海象監測資料 O-B0075-002（30天浮標站與潮位站海況監測資料，浮標 46714D）；"
+        "政府資料開放平臺資料集 122138，依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)使用。"
+        "另使用 V3.2 六景點代理海岸朝向成果。"
         "海岸朝向取自 2019 年鄉鎮行政區面外環，不是實測岸線；觀測約 30 天且來自單一浮標。"
         "夾角只描述方向幾何關係，不建立危險／安全分級，也不代表波浪實際抵岸方向或景點海況。"
     )
@@ -524,7 +526,12 @@ def HistoryTab():
     solara.Markdown("## 歷史海象分析")
     solara.Markdown(
         f"資料庫測站 **{STATION_ID}**；可用期間 **{coverage['start_date']} 至 {coverage['end_date']}**。"
-        "資料為 CWA 歷史觀測；缺值保留，未補 0、未插值。查詢僅讀本機資料庫。"
+        "資料為中央氣象署 O-B0075-002 歷史觀測；缺值保留，未補 0、未插值。查詢僅讀本機資料庫。"
+    )
+    solara.Markdown(
+        "資料來源：交通部中央氣象署，2026 年海象監測資料 O-B0075-002；"
+        "[政府資料開放平臺資料集 122138](https://data.gov.tw/dataset/122138)，"
+        "依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)使用。"
     )
     with solara.Div(classes=["history-controls"]):
         solara.lab.InputDate(start_date, on_value=set_start_date, label="開始日期", min_date=minimum, max_date=maximum)

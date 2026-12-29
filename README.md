@@ -1,6 +1,6 @@
 # 小琉球海象與海岸遊憩安全監控平台
 
-目前版本：**V5.3.0（本機版本）**。六個頁面包含即時監測、海岸遊憩地圖、潮汐預報、長浪監測、空間分析及歷史海象分析。本專案使用 Python 3.12、Solara、Leafmap（ipyleaflet 後端）與 DuckDB。平台展示官方觀測、預報及空間分析結果，不提供安全分級或下水建議。V5.3.0 驗證紀錄見 `reports/v53_cloud_data_integration.md` 與 `reports/v53_release_notes.md`。
+目前工作版本：**V5.4 歷史資料本機部署驗收中**。六個頁面包含即時監測、海岸遊憩地圖、潮汐預報、長浪監測、空間分析及歷史海象分析。本專案使用 Python 3.12、Solara、Leafmap（ipyleaflet 後端）與 DuckDB。平台展示官方觀測、預報及空間分析結果，不提供安全分級或下水建議。V5.4 驗證紀錄見 `reports/v54_history_deployment_validation.md`。
 
 ## 本機啟動
 
@@ -101,9 +101,15 @@ V4.3.2 調整六頁響應式版面：手機導覽為兩欄三列、即時海象�
 
 ## V5.3 雲端資料整合準備
 
-部署輸入只能放在被 Git 排除的 `data/deploy_private/`，並需提供統一 `deployment_manifest.json`。範例 schema 在 `docs/deployment_manifest.example.json`。每個資料集必須分別記錄來源產品、官方網址、取得時間、SHA-256、標示方式及明確的 `license_status: confirmed`；授權仍為 pending 時，離線 builder 會停止且不建立任何部署輸出。Docker build 透過 `scripts/build_deployment_snapshots.py --optional` 驗證三份即時／預報快照，並呼叫 V5.1 的 CSV→DuckDB 初始化器；此流程不呼叫任何 API。輸出快照採 `data/processed/deployment_snapshots/`，歷史 DB 採 `data/processed/marine_history/marine_history.duckdb`，兩者皆排除 Git 追蹤，Docker image 只在 build 驗證完成後包含必要輸出。
+部署輸入位於 `data/deploy_private/`，以統一 `deployment_manifest.json` 核准每個資料集。範例 schema 在 `docs/deployment_manifest.example.json`。每個資料集都要記錄來源產品、官方網址、SHA-256、顯名方式及 `license_status`；授權為 pending 時，離線 builder 會停止且不建立該資料的部署輸出。V5.4 的 Git／Docker 白名單目前只放行已確認的 history CSV 與兩份 manifest；其他原始或快照資料仍排除。Docker build 透過 `scripts/build_deployment_snapshots.py --optional` 驗證 manifest 中實際列出的資料集，並沿用 V5.1 CSV→DuckDB 初始化器；此流程不呼叫任何 API。輸出快照採 `data/processed/deployment_snapshots/`，歷史 DB 採 `data/processed/marine_history/marine_history.duckdb`，兩者皆排除 Git 追蹤。Docker image 僅在 builder 驗證及初始化完成後複製必要 runtime 輸出。
 
-目前 CWA 海象 O-B0075-001、O-B0075-002 產品頁各自指向「氣象資料開放平臺使用規範」；潮汐 F-A0021-001 頁面及 TDX Wave_Watch 的產品級再散布適用範圍仍需分別確認。TDX 服務列為免審核提供，不能單獨視為快照再散布授權。721 筆歷史資料尚未取得公開部署確認。未確認前不可匯出或放入私有 build input。缺少 DuckDB 時，歷史頁僅顯示「歷史海象資料尚未部署，目前沒有可查詢的資料庫」，不暴露伺服器路徑。
+V5.3.0 盤點時，CWA 即時海象 O-B0075-001、潮汐 F-A0021-001 與 TDX Wave_Watch 的產品級再散布適用範圍仍待個別確認。TDX 服務列為免審核提供，不能單獨視為快照再散布授權。缺少 DuckDB 時，歷史頁顯示「歷史海象資料尚未部署，目前沒有可查詢的資料庫」，不暴露伺服器路徑。V5.4 已依資料集 122138 及政府資料開放授權條款第 1 版確認 O-B0075-002 歷史資料的部署依據；其他產品仍各自待查。
+
+## V5.4 歷史海象資料部署
+
+政府資料開放平臺資料集 122138 將 30 天與 48 小時海象資源分別連到 CWA O-B0075-002／001，並明列政府資料開放授權條款第 1 版。V5.4 本機歷史快照的 721 筆資料皆可回溯至 O-B0075-002 原始 ZIP，且 DB 所記來源 SHA-256 與本機原檔相符；依該資料集授權納入精簡歷史 CSV。網頁標示中央氣象署、產品編號、資料期間、資料集與授權版本。完整依據及雜湊見 `reports/v54_history_deployment_validation.md`。
+
+Docker 使用既有 `scripts/build_deployment_snapshots.py` 與 V5.1 CSV→DuckDB initializer。manifest 只列已確認的 `history` 項目；CWA 即時、潮汐及 TDX 長浪快照不在輸入中，因此不會阻擋歷史 DB 建置。CSV 只進 builder stage，runtime image 複製初始化後 DuckDB 與授權來源 manifest，不帶原始 ZIP、工作站絕對路徑、API 憑證或 WAL。106 項單元測試與本機離線 builder 驗證通過；Docker／Render 尚未實測。細節見 `reports/v54_history_deployment_validation.md` 與 `reports/v54_release_notes.md`。
 
 ### 額度估算與限制
 

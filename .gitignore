@@ -14,7 +14,11 @@ data/raw/marine/**/*.kml
 data/raw/marine_history/*.zip
 data/processed/marine_history/*.duckdb
 data/processed/marine_history/*.duckdb.wal
-data/deploy_private/
+data/deploy_private/*
+!data/deploy_private/
+!data/deploy_private/deployment_manifest.json
+!data/deploy_private/marine_history.csv
+!data/deploy_private/marine_history_manifest.json
 data/processed/deployment_snapshots/
 data/raw/wave_forecast/
 data/raw/coastal_forecast/

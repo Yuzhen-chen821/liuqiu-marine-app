@@ -1,0 +1,17 @@
+{
+  "snapshot_format_version": 1,
+  "license_confirmed": true,
+  "station_id": "46714D",
+  "source_urls": {
+    "O-B0075-002": "https://opendata.cwa.gov.tw/dataset/observation/O-B0075-002"
+  },
+  "source_products": [
+    "O-B0075-002"
+  ],
+  "csv_sha256": "542a7fb525043d101d5e9fa92971397dd4022dfea1b59bec56a9442db3df2187",
+  "snapshot_created_at": "2026-12-29T18:55:02.393515+00:00",
+  "record_count": 721,
+  "valid_wave_direction_count": 717,
+  "minimum_observed_at": "2026-11-27T23:00:00+08:00",
+  "maximum_observed_at": "2026-12-27T23:00:00+08:00"
+}

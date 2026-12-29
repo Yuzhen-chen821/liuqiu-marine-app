@@ -114,10 +114,16 @@ class MarineHistorySnapshotTests(unittest.TestCase):
             source_rows = source_conn.execute(
                 f"SELECT {columns} FROM marine_observations ORDER BY station_id, observed_at"
             ).fetchall()
+            normalized_source_rows = []
+            for source_row in source_rows:
+                values = list(source_row)
+                values[CSV_FIELDS.index("source_file")] = Path(values[CSV_FIELDS.index("source_file")]).name
+                normalized_source_rows.append(tuple(values))
             target_rows = target_conn.execute(
                 f"SELECT {columns} FROM marine_observations ORDER BY station_id, observed_at"
             ).fetchall()
-            self.assertEqual(source_rows, target_rows)
+            self.assertEqual(normalized_source_rows, target_rows)
+            self.assertTrue(all(Path(row[CSV_FIELDS.index("source_file")]).name == row[CSV_FIELDS.index("source_file")] for row in target_rows))
         finally:
             source_conn.close()
             target_conn.close()
@@ -128,6 +134,11 @@ class MarineHistorySnapshotTests(unittest.TestCase):
         target_analysis = marine_history_ui.get_history_analysis(
             "2026-12-01", "2026-12-01", self.target_db
         )
+        source_analysis = dict(source_analysis)
+        source_analysis["rows"] = [
+            {**row, "source_file": Path(row["source_file"]).name}
+            for row in source_analysis["rows"]
+        ]
         self.assertEqual(source_analysis, target_analysis)
         self.assertEqual(source_analysis["observed_count"], 3)
         self.assertEqual(sum(source_analysis["wave_rose"].values()), 2)

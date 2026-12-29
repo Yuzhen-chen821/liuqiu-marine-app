@@ -49,8 +49,9 @@ def _read_manifest(path: Path) -> dict:
     if not isinstance(data, dict) or data.get("schema_version") != 1:
         raise DeploymentSnapshotError("部署來源 manifest 版本不支援。")
     entries = data.get("datasets")
-    if not isinstance(entries, dict) or set(entries) != {"marine", "tide", "wave_watch", "history"}:
-        raise DeploymentSnapshotError("manifest 必須明確列出 marine、tide、wave_watch 與 history。")
+    allowed = {"marine", "tide", "wave_watch", "history"}
+    if not isinstance(entries, dict) or not entries or not set(entries).issubset(allowed):
+        raise DeploymentSnapshotError("manifest datasets 必須列出一種以上受支援資料，且不可包含未知類型。")
     return data
 
 
@@ -92,50 +93,70 @@ def validate_bundle(input_dir: str | Path, manifest_path: str | Path) -> dict:
     manifest = _read_manifest(Path(manifest_path))
     entries = manifest["datasets"]
     validated: dict[str, Path] = {}
-    for dataset, (filename, product) in SNAPSHOT_FILES.items():
-        validated[dataset] = _validate_entry(entries[dataset], filename, product, root)
+    for dataset in ("marine", "tide", "wave_watch"):
+        if dataset in entries:
+            filename, product = SNAPSHOT_FILES[dataset]
+            validated[dataset] = _validate_entry(entries[dataset], filename, product, root)
 
-    history = entries["history"]
-    if not isinstance(history, dict):
-        raise DeploymentSnapshotError("history manifest 項目格式錯誤。")
-    if history.get("license_status") != "confirmed" or not str(history.get("license_basis", "")).strip():
-        raise DeploymentSnapshotError("歷史資料公開部署授權尚未確認；拒絕建立部署資料。")
-    if history.get("filename") != HISTORY_CSV or history.get("source_manifest") != HISTORY_MANIFEST:
-        raise DeploymentSnapshotError("歷史資料檔名不符合部署資料契約。")
-    if history.get("source_product") != "O-B0075-001、O-B0075-002":
-        raise DeploymentSnapshotError("歷史資料來源產品代碼不符合部署資料契約。")
-    if not history.get("source_urls") or any(not str(url).startswith("https://") for url in history["source_urls"]):
-        raise DeploymentSnapshotError("歷史資料 manifest 缺少官方來源網址。")
-    for name, hash_field in ((HISTORY_CSV, "sha256"), (HISTORY_MANIFEST, "source_manifest_sha256")):
-        path = root / name
-        if not path.is_file():
-            raise DeploymentSnapshotError("歷史 CSV 或其來源 manifest 不存在。")
-        digest = str(history.get(hash_field, "")).lower()
-        if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
-            raise DeploymentSnapshotError("歷史資料 SHA-256 格式錯誤。")
-        if _sha256(path) != digest:
-            raise DeploymentSnapshotError("歷史資料或來源 manifest SHA-256 不一致。")
-    validated["history"] = root / HISTORY_CSV
-    validated["history_manifest"] = root / HISTORY_MANIFEST
+    if "history" in entries:
+        history = entries["history"]
+        if not isinstance(history, dict):
+            raise DeploymentSnapshotError("history manifest 項目格式錯誤。")
+        if history.get("license_status") != "confirmed" or not str(history.get("license_basis", "")).strip():
+            raise DeploymentSnapshotError("歷史資料公開部署授權尚未確認；拒絕建立部署資料。")
+        if history.get("filename") != HISTORY_CSV or history.get("source_manifest") != HISTORY_MANIFEST:
+            raise DeploymentSnapshotError("歷史資料檔名不符合部署資料契約。")
+        if history.get("source_product") not in {"O-B0075-001", "O-B0075-002", "O-B0075-001、O-B0075-002"}:
+            raise DeploymentSnapshotError("歷史資料來源產品代碼不符合部署資料契約。")
+        if not str(history.get("attribution", "")).strip():
+            raise DeploymentSnapshotError("歷史資料 manifest 缺少授權要求的來源標示。")
+        if not history.get("source_urls") or any(not str(url).startswith("https://") for url in history["source_urls"]):
+            raise DeploymentSnapshotError("歷史資料 manifest 缺少官方來源網址。")
+        for name, hash_field in ((HISTORY_CSV, "sha256"), (HISTORY_MANIFEST, "source_manifest_sha256")):
+            path = root / name
+            if not path.is_file():
+                raise DeploymentSnapshotError("歷史 CSV 或其來源 manifest 不存在。")
+            digest = str(history.get(hash_field, "")).lower()
+            if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+                raise DeploymentSnapshotError("歷史資料 SHA-256 格式錯誤。")
+            if _sha256(path) != digest:
+                raise DeploymentSnapshotError("歷史資料或來源 manifest SHA-256 不一致。")
+        try:
+            history_source_manifest = json.loads((root / HISTORY_MANIFEST).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise DeploymentSnapshotError("歷史來源 manifest 無法解析。") from exc
+        top_products = sorted(str(history["source_product"]).split("、"))
+        inner_products = sorted(str(item) for item in history_source_manifest.get("source_products", []))
+        if top_products != inner_products:
+            raise DeploymentSnapshotError("統一 manifest 與歷史來源 manifest 的產品代碼不一致。")
+        validated["history"] = root / HISTORY_CSV
+        validated["history_manifest"] = root / HISTORY_MANIFEST
 
     secrets = tuple(os.getenv(key, "") for key in (
         "CWA_API_KEY", "TDX_CLIENT_ID", "TDX_CLIENT_SECRET", "TDX_WAVE_WATCH_URL",
     ))
+    parsed: dict[str, dict] = {}
     try:
-        marine = marine_api.parse_response(json.loads(validated["marine"].read_text(encoding="utf-8-sig")))
-        if marine.get("station_id") != marine_api.STATION_ID:
-            raise DeploymentSnapshotError("海象快照未通過小琉球浮標測站驗證。")
-        tide = tide_api.parse_response(json.loads(validated["tide"].read_text(encoding="utf-8-sig")))
-        if str(tide.get("location_id")) != tide_api.LOCATION_ID:
-            raise DeploymentSnapshotError("潮汐快照未通過琉球鄉地點驗證。")
-        wave = wave_watch_api.parse_archive(validated["wave_watch"].read_bytes(), credentials=secrets)
-        if not wave.get("liuqiu_match_count") or not (wave.get("liuqiu_monitoring") or {}).get("name"):
-            raise DeploymentSnapshotError("長浪快照未包含可核對的小琉球監測圖徵。")
+        if "marine" in validated:
+            marine = marine_api.parse_response(json.loads(validated["marine"].read_text(encoding="utf-8-sig")))
+            if marine.get("station_id") != marine_api.STATION_ID:
+                raise DeploymentSnapshotError("海象快照未通過小琉球浮標測站驗證。")
+            parsed["marine"] = marine
+        if "tide" in validated:
+            tide = tide_api.parse_response(json.loads(validated["tide"].read_text(encoding="utf-8-sig")))
+            if str(tide.get("location_id")) != tide_api.LOCATION_ID:
+                raise DeploymentSnapshotError("潮汐快照未通過琉球鄉地點驗證。")
+            parsed["tide"] = tide
+        if "wave_watch" in validated:
+            wave = wave_watch_api.parse_archive(validated["wave_watch"].read_bytes(), credentials=secrets)
+            if not wave.get("liuqiu_match_count") or not (wave.get("liuqiu_monitoring") or {}).get("name"):
+                raise DeploymentSnapshotError("長浪快照未包含可核對的小琉球監測圖徵。")
+            parsed["wave_watch"] = wave
     except DeploymentSnapshotError:
         raise
     except (OSError, ValueError) as exc:
         raise DeploymentSnapshotError("快照內容格式驗證失敗；未建立部署輸出。") from exc
-    return {"paths": validated, "marine": marine, "tide": tide, "wave_watch": wave}
+    return {"paths": validated, **parsed}
 
 
 def build_bundle(input_dir: str | Path, manifest_path: str | Path,
@@ -153,35 +174,50 @@ def build_bundle(input_dir: str | Path, manifest_path: str | Path,
     if not manifest.is_file():
         raise DeploymentSnapshotError("有部署輸入但缺少統一來源 manifest。")
     result = validate_bundle(root, manifest)
+    has_snapshots = any(dataset in result["paths"] for dataset in SNAPSHOT_FILES)
+    has_history = "history" in result["paths"]
     snapshot_out, history_out = Path(snapshot_output_dir), Path(history_db_path)
-    if snapshot_out.exists() and any(snapshot_out.iterdir()):
+    if has_snapshots and snapshot_out.exists() and any(snapshot_out.iterdir()):
         raise FileExistsError("部署快照輸出目錄已有檔案；拒絕覆寫。")
-    if history_out.exists():
+    if has_history and history_out.exists():
         raise FileExistsError("歷史 DuckDB 已存在；拒絕覆寫。")
-    snapshot_out.parent.mkdir(parents=True, exist_ok=True)
-    history_out.parent.mkdir(parents=True, exist_ok=True)
+    if has_snapshots:
+        snapshot_out.parent.mkdir(parents=True, exist_ok=True)
+    if has_history:
+        history_out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="v53-deployment-") as temp_text:
         temp = Path(temp_text)
-        staged_snapshots = temp / "deployment_snapshots"
-        staged_snapshots.mkdir()
-        for dataset, (filename, _) in SNAPSHOT_FILES.items():
-            shutil.copyfile(result["paths"][dataset], staged_snapshots / filename)
-        shutil.copyfile(manifest, staged_snapshots / "deployment_manifest.json")
-        shutil.copyfile(result["paths"]["history_manifest"], staged_snapshots / HISTORY_MANIFEST)
-        staged_db = temp / HISTORY_DB
-        build_database_from_csv(
-            result["paths"]["history"], result["paths"]["history_manifest"], staged_db,
-            expected=expected_history or HISTORY_EXPECTED,
-        )
-        snapshot_out.mkdir(parents=True, exist_ok=True)
-        for child in staged_snapshots.iterdir():
-            os.replace(child, snapshot_out / child.name)
-        os.replace(staged_db, history_out)
+        staged_snapshots = None
+        if has_snapshots or has_history:
+            staged_snapshots = temp / "deployment_snapshots"
+            staged_snapshots.mkdir()
+            shutil.copyfile(manifest, staged_snapshots / "deployment_manifest.json")
+        if has_snapshots:
+            for dataset, (filename, _) in SNAPSHOT_FILES.items():
+                if dataset in result["paths"]:
+                    shutil.copyfile(result["paths"][dataset], staged_snapshots / filename)
+        staged_db = None
+        if has_history:
+            if staged_snapshots is None:
+                staged_snapshots = temp / "deployment_snapshots"
+                staged_snapshots.mkdir()
+            shutil.copyfile(result["paths"]["history_manifest"], staged_snapshots / HISTORY_MANIFEST)
+            staged_db = temp / HISTORY_DB
+            build_database_from_csv(
+                result["paths"]["history"], result["paths"]["history_manifest"], staged_db,
+                expected=expected_history or HISTORY_EXPECTED,
+            )
+        if staged_snapshots is not None:
+            snapshot_out.mkdir(parents=True, exist_ok=True)
+            for child in staged_snapshots.iterdir():
+                os.replace(child, snapshot_out / child.name)
+        if staged_db is not None:
+            os.replace(staged_db, history_out)
     return {
         "status": "built",
         "api_calls": 0,
-        "snapshot_files": len(SNAPSHOT_FILES),
-        "history_db": HISTORY_DB,
-        "history_records": (expected_history or HISTORY_EXPECTED)["record_count"],
-        "history_valid_wave_direction": (expected_history or HISTORY_EXPECTED)["valid_wave_direction_count"],
+        "snapshot_files": sum(dataset in result["paths"] for dataset in SNAPSHOT_FILES),
+        "history_db": HISTORY_DB if has_history else None,
+        "history_records": (expected_history or HISTORY_EXPECTED)["record_count"] if has_history else None,
+        "history_valid_wave_direction": (expected_history or HISTORY_EXPECTED)["valid_wave_direction_count"] if has_history else None,
     }
