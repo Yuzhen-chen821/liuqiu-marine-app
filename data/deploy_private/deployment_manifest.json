@@ -20,7 +20,7 @@
       "minimum_observed_at": "2026-11-27T23:00:00+08:00",
       "maximum_observed_at": "2026-12-27T23:00:00+08:00",
       "sha256": "542a7fb525043d101d5e9fa92971397dd4022dfea1b59bec56a9442db3df2187",
-      "source_manifest_sha256": "fccdf62516d2410fdf5650b4377a075c87afad5951eee0b26a135d6e208c88b1",
+      "source_manifest_sha256": "6af749776b99840a67e21aadf93ebe9437a06c93b1245b77cd4e67d88abe7d4f",
       "origin_source_file": "O-B0075-002.zip",
       "origin_source_sha256": "bcf236717887d60f0e50908ae59df6877f5c19a761506306fbe636d3951afa41"
     }

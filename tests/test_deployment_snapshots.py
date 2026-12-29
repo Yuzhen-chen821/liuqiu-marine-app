@@ -13,7 +13,7 @@ from unittest import mock
 import duckdb
 
 from services import marine_api, tide_api, wave_watch_api
-from services.deployment_snapshots import DeploymentSnapshotError, build_bundle
+from services.deployment_snapshots import DeploymentSnapshotError, build_bundle, validate_bundle
 from services.marine_history import Observation, ParsedSource, initialize_database, ingest_source
 from services.marine_history_snapshot import export_snapshot
 
@@ -141,6 +141,29 @@ class DeploymentSnapshotTests(unittest.TestCase):
             build_bundle(self.inputs, self.manifest_path, self.output, self.db_path, expected_history=expected)
         self.assertFalse(self.output.exists())
         self.assertFalse(self.db_path.exists())
+
+    def test_crlf_checkout_transformation_is_rejected_and_exact_lf_bytes_build(self):
+        expected = self._write_bundle(licensed=True)
+        source_manifest = self.inputs / "marine_history_manifest.json"
+        original = source_manifest.read_bytes().replace(b"\r\n", b"\n")
+        source_manifest.write_bytes(original)
+        outer = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+        outer["datasets"]["history"]["source_manifest_sha256"] = hashlib.sha256(original).hexdigest()
+        self.manifest_path.write_text(json.dumps(outer), encoding="utf-8")
+
+        # 模擬 core.autocrlf 將 LF checkout 成 CRLF；hash 必須失敗，不做正規化或略過。
+        source_manifest.write_bytes(original.replace(b"\n", b"\r\n"))
+        with self.assertRaisesRegex(DeploymentSnapshotError, "SHA-256 不一致"):
+            validate_bundle(self.inputs, self.manifest_path)
+        self.assertFalse(self.output.exists())
+        self.assertFalse(self.db_path.exists())
+
+        # 還原 manifest 的核准 LF 位元組後，既有驗證與 builder 正常完成。
+        source_manifest.write_bytes(original)
+        result = build_bundle(self.inputs, self.manifest_path, self.output, self.db_path,
+                              expected_history=expected)
+        self.assertEqual(result["history_records"], 1)
+        self.assertTrue(self.db_path.is_file())
 
     def test_history_only_manifest_builds_database_without_other_snapshot_services(self):
         expected = self._write_bundle(licensed=True)

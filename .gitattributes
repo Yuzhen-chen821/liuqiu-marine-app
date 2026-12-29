@@ -1,0 +1,3 @@
+data/deploy_private/marine_history.csv -text
+data/deploy_private/marine_history_manifest.json -text
+data/deploy_private/deployment_manifest.json -text
