@@ -59,7 +59,7 @@ def clear_history_ui_cache() -> None:
 def _coverage_cached(path: str) -> dict[str, object]:
     db_path = Path(path)
     if not db_path.is_file():
-        return {"available": False, "error": f"歷史資料庫不存在：{db_path}"}
+        return {"available": False, "error": "歷史海象資料尚未部署，目前沒有可查詢的資料庫。"}
     try:
         with _CACHE_LOCK:
             conn = open_history_database(db_path)
@@ -81,7 +81,7 @@ def _coverage_cached(path: str) -> dict[str, object]:
             "end_date": maximum.astimezone(TAIPEI).date(),
         }
     except (OSError, duckdb.Error) as exc:
-        return {"available": False, "error": f"無法唯讀開啟歷史資料庫：{exc}"}
+        return {"available": False, "error": "歷史資料庫目前無法讀取，請稍後再試或聯絡維護者。"}
 
 
 def get_history_coverage(db_path: str | Path = DEFAULT_DB_PATH) -> dict[str, object]:
@@ -166,7 +166,7 @@ def _analysis_cached(path: str, start_text: str, end_text: str) -> dict[str, obj
             "wind_rose": {item["sector"]: int(item["observations"]) for item in wind},
         }
     except (OSError, duckdb.Error, ValueError) as exc:
-        return {"available": False, "error": f"歷史資料查詢失敗：{exc}"}
+        return {"available": False, "error": "歷史資料查詢失敗，請稍後再試或聯絡維護者。"}
 
 
 def get_history_analysis(start: date | str, end: date | str,

@@ -69,7 +69,8 @@ class MarineHistoryUITests(unittest.TestCase):
         self.assertEqual(empty["wave_rose"], {})
         missing = history_ui.get_history_coverage(self.root / "missing.duckdb")
         self.assertFalse(missing["available"])
-        self.assertIn("不存在", missing["error"])
+        self.assertIn("尚未部署", missing["error"])
+        self.assertNotIn(str(self.root), missing["error"])
 
     def test_cache_reuses_range_result_and_history_calls_are_api_isolated(self):
         with mock.patch("services.marine_history_ui.open_history_database", wraps=history_ui.open_history_database) as opener, \

@@ -15,6 +15,7 @@ data/raw/marine_history/*.zip
 data/processed/marine_history/*.duckdb
 data/processed/marine_history/*.duckdb.wal
 data/deploy_private/
+data/processed/deployment_snapshots/
 data/raw/wave_forecast/
 data/raw/coastal_forecast/
 data/processed/marine/tdx_wave_watch_*.geojson

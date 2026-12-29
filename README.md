@@ -1,6 +1,6 @@
 # 小琉球海象與海岸遊憩安全監控平台
 
-目前開發版本：**V5.2.0（本機版本）**。六個頁面包含即時監測、海岸遊憩地圖、潮汐預報、長浪監測、空間分析及歷史海象分析。本專案使用 Python 3.12、Solara、Leafmap（ipyleaflet 後端）與 DuckDB。平台展示官方觀測、預報及空間分析結果，不提供安全分級或下水建議。部署前檢查詳見 `reports/v50_deployment_readiness.md` 與 `reports/v52_release_notes.md`。
+目前版本：**V5.3.0（本機版本）**。六個頁面包含即時監測、海岸遊憩地圖、潮汐預報、長浪監測、空間分析及歷史海象分析。本專案使用 Python 3.12、Solara、Leafmap（ipyleaflet 後端）與 DuckDB。平台展示官方觀測、預報及空間分析結果，不提供安全分級或下水建議。V5.3.0 驗證紀錄見 `reports/v53_cloud_data_integration.md` 與 `reports/v53_release_notes.md`。
 
 ## 本機啟動
 
@@ -95,9 +95,15 @@ V4.3.2 調整六頁響應式版面：手機導覽為兩欄三列、即時海象�
 
 ## V5.2 全站 Live／Snapshot 展示模式
 
-網站現在預設使用 **快照模式（Snapshot）**。它只離線讀取本機既有的 CWA 海象 JSON、琉球鄉潮汐 JSON 與 TDX Wave Watch ZIP；不呼叫 CWA 海象／潮汐 API、TDX 資料 API 或 TDX Token API。介面會標出浮標觀測時間、潮汐預報事件範圍與 TDX 原始更新時間，並提醒資料不是即時資料。快照資料只在本機工作目錄存在；授權再散布尚未確認，因此 `.dockerignore` 與 `.gitignore` 仍排除原始快照。Render 若沒有核准並提供快照，會顯示缺資料狀態，不會回退到 Live。
+網站現在預設使用 **快照模式（Snapshot）**。它只離線讀取 `data/processed/deployment_snapshots/` 的標準化部署檔；若本機沒有部署檔，開發環境才讀取 `data/raw/marine/` 既有檔案。Snapshot 不呼叫 CWA 海象／潮汐 API、TDX 資料 API 或 TDX Token API。介面會標出浮標觀測時間、潮汐預報事件範圍與 TDX 原始更新時間，並提醒資料不是即時資料。現有三組真實快照再散布授權尚未確認，所以目前未複製至部署快照目錄，也不會進入 Docker image。Render 沒有核准且提供快照時，會顯示缺資料狀態，不會回退到 Live。
 
 使用者可手動切到 **即時模式（Live）**。只有進入需要即時資料的頁面時才呼叫該頁資料來源，並使用現有程序共用快取：CWA 海象 TTL 900 秒、CWA 潮汐 TTL 86400 秒、TDX Wave Watch TTL 3600 秒（專案設計值）。景點選擇不觸發資料請求；歷史頁不呼叫即時 API。各頁更新按鈕只更新該資料來源。TDX access token 仍由既有服務依 `expires_in` 共用快取。即時連線仍需在本機 PowerShell 或 Render Dashboard 設定環境變數。
+
+## V5.3 雲端資料整合準備
+
+部署輸入只能放在被 Git 排除的 `data/deploy_private/`，並需提供統一 `deployment_manifest.json`。範例 schema 在 `docs/deployment_manifest.example.json`。每個資料集必須分別記錄來源產品、官方網址、取得時間、SHA-256、標示方式及明確的 `license_status: confirmed`；授權仍為 pending 時，離線 builder 會停止且不建立任何部署輸出。Docker build 透過 `scripts/build_deployment_snapshots.py --optional` 驗證三份即時／預報快照，並呼叫 V5.1 的 CSV→DuckDB 初始化器；此流程不呼叫任何 API。輸出快照採 `data/processed/deployment_snapshots/`，歷史 DB 採 `data/processed/marine_history/marine_history.duckdb`，兩者皆排除 Git 追蹤，Docker image 只在 build 驗證完成後包含必要輸出。
+
+目前 CWA 海象 O-B0075-001、O-B0075-002 產品頁各自指向「氣象資料開放平臺使用規範」；潮汐 F-A0021-001 頁面及 TDX Wave_Watch 的產品級再散布適用範圍仍需分別確認。TDX 服務列為免審核提供，不能單獨視為快照再散布授權。721 筆歷史資料尚未取得公開部署確認。未確認前不可匯出或放入私有 build input。缺少 DuckDB 時，歷史頁僅顯示「歷史海象資料尚未部署，目前沒有可查詢的資料庫」，不暴露伺服器路徑。
 
 ### 額度估算與限制
 

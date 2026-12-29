@@ -10,7 +10,9 @@ from pathlib import Path
 from services import marine_api, tide_api, wave_watch_api
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SNAPSHOT_ROOT = PROJECT_ROOT / "data" / "raw" / "marine"
+DEPLOYMENT_SNAPSHOT_ROOT = PROJECT_ROOT / "data" / "processed" / "deployment_snapshots"
+LOCAL_SNAPSHOT_ROOT = PROJECT_ROOT / "data" / "raw" / "marine"
+DEFAULT_SNAPSHOT_ROOT = LOCAL_SNAPSHOT_ROOT
 SNAPSHOT_MODE = "snapshot"
 LIVE_MODE = "live"
 DATASETS = ("marine", "tide", "wave_watch")
@@ -47,6 +49,19 @@ def has_invalid_environment_mode() -> bool:
 def _latest(pattern: str, root: Path) -> Path | None:
     candidates = [path for path in root.rglob(pattern) if path.is_file()]
     return max(candidates, key=lambda path: path.stat().st_mtime) if candidates else None
+
+
+def _snapshot_path(dataset: str, root: Path) -> Path | None:
+    deployed_names = {
+        "marine": ("marine_46714d.json", "O-B0075-001.json", "cwa_buoy_observation.json"),
+        "tide": ("tide_liuqiu.json", "F-A0021-001.json"),
+        "wave_watch": ("wave_watch_liuqiu.zip", "tdx_wave_watch_*.zip"),
+    }
+    for name in deployed_names[dataset]:
+        path = _latest(name, root)
+        if path is not None:
+            return path
+    return None
 
 
 def _captured_at(path: Path) -> str:
@@ -91,13 +106,13 @@ def _wrap(dataset: str, data: dict, path: Path) -> dict:
 def _load_snapshot_cached(dataset: str, root_text: str) -> dict:
     root = Path(root_text)
     if dataset == "marine":
-        path = _latest("O-B0075-001.json", root) or _latest("cwa_buoy_observation.json", root)
+        path = _snapshot_path(dataset, root)
         if path is None:
             return _unavailable(dataset, root)
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
         return _wrap(dataset, marine_api.parse_response(payload), path)
     if dataset == "tide":
-        path = _latest("F-A0021-001.json", root)
+        path = _snapshot_path(dataset, root)
         if path is None:
             return _unavailable(dataset, root)
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -107,7 +122,7 @@ def _load_snapshot_cached(dataset: str, root_text: str) -> dict:
             data["location_name"] = tide_api.LOCATION_NAME
         return _wrap(dataset, data, path)
     if dataset == "wave_watch":
-        path = _latest("tdx_wave_watch_*.zip", root)
+        path = _snapshot_path(dataset, root)
         if path is None:
             return _unavailable(dataset, root)
         data = wave_watch_api.parse_archive(path.read_bytes())
@@ -119,7 +134,10 @@ def load_snapshot(dataset: str, root: str | Path | None = None, reload: bool = F
     """從既有本機快照離線讀取；不會呼叫任何 CWA／TDX 方法。"""
     if dataset not in DATASETS:
         raise ValueError(f"未知資料集：{dataset}")
-    snapshot_root = Path(root) if root is not None else DEFAULT_SNAPSHOT_ROOT
+    if root is not None:
+        snapshot_root = Path(root)
+    else:
+        snapshot_root = DEPLOYMENT_SNAPSHOT_ROOT if _snapshot_path(dataset, DEPLOYMENT_SNAPSHOT_ROOT) else DEFAULT_SNAPSHOT_ROOT
     key = (dataset, str(snapshot_root.resolve()))
     if reload:
         _load_snapshot_cached.cache_clear()

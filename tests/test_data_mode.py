@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import os
+import json
 from unittest import mock
 
 from services import data_mode
@@ -47,6 +48,20 @@ class DataModeTests(unittest.TestCase):
     def test_snapshot_mode_invalid_dataset_does_not_fall_through_to_live(self):
         with self.assertRaises(ValueError):
             data_mode.get_dataset(data_mode.SNAPSHOT_MODE, "unknown")
+
+    def test_snapshot_loader_accepts_canonical_deployment_filename(self):
+        payload = {"Success": True, "Records": {"SeaSurfaceObs": {"Location": [{
+            "Station": {"StationID": "46714D"},
+            "StationObsTimes": {"StationObsTime": [{"DateTime": "2026-12-01T00:00:00+08:00",
+                "WeatherElements": {"WaveHeight": "0.5"}}]},
+        }]}}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "marine_46714d.json").write_text(json.dumps(payload), encoding="utf-8")
+            result = data_mode.load_snapshot("marine", root=root)
+        self.assertTrue(result["snapshot_available"])
+        self.assertEqual(result["data"]["station_id"], "46714D")
+        self.assertEqual(result["data"]["wave_height_m"], 0.5)
 
     def test_live_mode_rejects_unknown_mode(self):
         with self.assertRaises(ValueError):

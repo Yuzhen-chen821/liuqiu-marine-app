@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "datasets": {
+    "marine": {
+      "filename": "marine_46714d.json",
+      "source_product": "O-B0075-001",
+      "source_url": "https://opendata.cwa.gov.tw/dataset/all/O-B0075-001",
+      "retrieved_at": "YYYY-MM-DDTHH:MM:SS+08:00",
+      "license_status": "pending",
+      "license_basis": "待資料提供機關確認公開部署及再利用範圍",
+      "attribution": "中央氣象署",
+      "sha256": ""
+    },
+    "tide": {
+      "filename": "tide_liuqiu.json",
+      "source_product": "F-A0021-001",
+      "source_url": "https://opendata.cwa.gov.tw/dataset/forecast/F-A0021-001",
+      "retrieved_at": "YYYY-MM-DDTHH:MM:SS+08:00",
+      "license_status": "pending",
+      "license_basis": "待資料提供機關確認公開部署及再利用範圍",
+      "attribution": "中央氣象署",
+      "sha256": ""
+    },
+    "wave_watch": {
+      "filename": "wave_watch_liuqiu.zip",
+      "source_product": "TDX Wave_Watch",
+      "source_url": "https://tdx.transportdata.tw/api/cwa/api/v1/MED/product/raster/analysis/Wave_Watch",
+      "retrieved_at": "YYYY-MM-DDTHH:MM:SS+08:00",
+      "license_status": "pending",
+      "license_basis": "待 TDX 及來源機關確認此產品快照之公開部署與再利用範圍",
+      "attribution": "TDX／中央氣象署（依官方確認內容填寫）",
+      "sha256": ""
+    },
+    "history": {
+      "filename": "marine_history.csv",
+      "source_manifest": "marine_history_manifest.json",
+      "source_product": "O-B0075-001、O-B0075-002",
+      "source_urls": [
+        "https://opendata.cwa.gov.tw/dataset/all/O-B0075-001",
+        "https://opendata.cwa.gov.tw/dataset/all/O-B0075-002"
+      ],
+      "license_status": "pending",
+      "license_basis": "待確認 721 筆精簡歷史資料之公開再散布授權",
+      "sha256": "",
+      "source_manifest_sha256": ""
+    }
+  }
+}
