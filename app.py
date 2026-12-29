@@ -14,6 +14,17 @@ from services.wave_watch_api import API_URL_DEFAULT as WAVE_WATCH_API_URL, get_w
 from services.spatial_analysis import analyze_spatial_data
 from services import wave_orientation
 from services.marine_history_ui import HistoryTab
+from services.map_interaction import (
+    SELECTION_PROMPT,
+    bind_geojson_click,
+    clear_selection,
+    format_data_value,
+    log_info_panel_update,
+    log_map_layer_state,
+    select_attraction,
+    select_feature,
+    selected_feature_key,
+)
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data" / "processed"
@@ -125,11 +136,11 @@ def tide_chart_svg(events, now=None):
     return "".join(parts)
 
 
-def create_map(feature, *, center=None, zoom=None):
+def create_map(feature=None, *, center=None, zoom=None):
     base = TileLayer(url=BASEMAP_URL, name="國土測繪中心通用電子地圖", attribution=BASEMAP_ATTRIBUTION)
-    props = feature["properties"]
+    props = (feature or {}).get("properties", {})
     map_widget = LeafmapMap(
-        center=center or (props["latitude"], props["longitude"]),
+        center=center or ((props["latitude"], props["longitude"]) if props else (22.345, 120.378)),
         zoom=zoom if zoom is not None else 14,
         basemap=base,
     )
@@ -145,6 +156,33 @@ def create_map(feature, *, center=None, zoom=None):
     map_widget.add_control(ScaleControl(position="bottomleft", imperial=False))
     map_widget.add_control(LayersControl(position="topright"))
     return map_widget
+
+
+def sync_map_overlays(map_widget, overlays):
+    """Replace only overlays on a session-owned map widget, keeping its viewport."""
+    for layer in list(map_widget.layers)[1:]:
+        map_widget.remove_layer(layer)
+    for layer in overlays:
+        map_widget.add(layer)
+
+
+def selected_feature_from_layers(selected_key, layer_sets):
+    if not selected_key:
+        return None
+    for kind, collection in layer_sets:
+        for feature in collection.get("features", []):
+            if selected_feature_key(kind, feature) == selected_key:
+                return kind, feature
+    return None
+
+
+def selected_marker(feature, on_click):
+    layer = GeoJSON(
+        data={"type": "FeatureCollection", "features": [feature]},
+        name="目前選取點位（高亮）",
+        point_style={"color": "#263238", "fillColor": "#ffd166", "fillOpacity": 1, "weight": 4, "radius": 15},
+    )
+    return bind_geojson_click(layer, on_click)
 
 
 @solara.component
@@ -197,11 +235,48 @@ def MarineTab(snapshot, tide_snapshot, set_snapshot, wave_snapshot, navigate_wav
 
 
 @solara.component
-def MapTab(selected_id, set_selected_id, show_attractions, set_show_attractions,
+def MapTab(selected_key, set_selected_key, show_attractions, set_show_attractions,
            show_station, set_show_station, show_coral, set_show_coral,
-           show_wave_watch, set_show_wave_watch, wave_snapshot, wave_selected, set_wave_selected):
-    selected = ATTRACTION_BY_ID[selected_id]
-    props = selected["properties"]
+           show_wave_watch, set_show_wave_watch, wave_snapshot, marine_snapshot):
+    map_widget = solara.use_memo(lambda: create_map(center=(22.345, 120.378), zoom=12), [])
+    wave_geojson = wave_feature_collection(wave_snapshot)
+
+    def click_handler(kind):
+        def handle_click(event, feature, **metadata):
+            select_feature(feature, kind, set_selected_key, source=f"map:{kind}")
+        return handle_click
+
+    overlays = []
+    if show_attractions:
+        overlays.append(bind_geojson_click(
+            GeoJSON(data=ATTRACTIONS, name="海岸遊憩景點", point_style=marker_style("#1687d9", 9)),
+            click_handler("attraction"),
+        ))
+    if show_station:
+        overlays.append(bind_geojson_click(
+            GeoJSON(data=STATIONS, name="CWA 海象浮標", point_style=marker_style("#f28c28", 11)),
+            click_handler("station"),
+        ))
+    if show_wave_watch and wave_geojson["features"]:
+        overlays.append(bind_geojson_click(
+            GeoJSON(data=wave_geojson, name="TDX 長浪監測", point_style={"color": "#ffffff", "fillColor": "#6f42c1", "fillOpacity": 1, "weight": 2, "radius": 8}),
+            click_handler("wave_watch"),
+        ))
+    if show_coral:
+        overlays.append(bind_geojson_click(
+            GeoJSON(data=CORAL, name="珊瑚生態監測點", point_style=marker_style("#2f9e62", 8)),
+            click_handler("coral"),
+        ))
+
+    layer_sets = [("attraction", ATTRACTIONS), ("station", STATIONS), ("wave_watch", wave_geojson), ("coral", CORAL)]
+    selected = selected_feature_from_layers(selected_key, layer_sets)
+    log_info_panel_update("map", selected_key, selected is not None)
+    visible_kind = {"attraction": show_attractions, "station": show_station, "wave_watch": show_wave_watch, "coral": show_coral}
+    if selected and visible_kind[selected[0]]:
+        overlays.append(selected_marker(selected[1], click_handler(selected[0])))
+    sync_map_overlays(map_widget, overlays)
+    log_map_layer_state("coastal_map", map_widget)
+
     with solara.Div(classes=["map-layout"]):
         with solara.Div(classes=["panel-card", "map-panel"]):
             solara.Markdown("### 小琉球互動地圖")
@@ -209,66 +284,73 @@ def MapTab(selected_id, set_selected_id, show_attractions, set_show_attractions,
                 solara.Checkbox(label=f"海岸景點（{len(ATTRACTIONS['features'])}）", value=show_attractions, on_value=set_show_attractions)
                 solara.Checkbox(label=f"海象浮標（{len(STATIONS['features'])}）", value=show_station, on_value=set_show_station)
                 solara.Checkbox(label=f"珊瑚監測（{len(CORAL['features'])}）", value=show_coral, on_value=set_show_coral)
-                solara.Checkbox(label=f"長浪監測（{len(wave_feature_collection(wave_snapshot)['features'])}）", value=show_wave_watch, on_value=set_show_wave_watch)
-            map_widget = create_map(selected)
-            def handle_click(**kwargs):
-                clicked = (kwargs.get("feature") or {}).get("properties", {}).get("id")
-                if clicked in ATTRACTION_BY_ID:
-                    set_selected_id(clicked)
-            if show_attractions:
-                map_widget.add(GeoJSON(data=ATTRACTIONS, name="海岸遊憩景點", point_style=marker_style("#1687d9", 9), on_click=handle_click))
-            if show_station:
-                map_widget.add(GeoJSON(data=STATIONS, name="海象觀測浮標", point_style=marker_style("#f28c28", 11)))
-            wave_geojson = wave_feature_collection(wave_snapshot)
-            if show_wave_watch and wave_geojson["features"]:
-                # TDX 小琉球點僅比 CWA 站表點略偏移；較小藍點覆在橘色外圈上，保留雙方原始座標。
-                wave_style = {"color": "#ffffff", "fillColor": "#6f42c1", "fillOpacity": 1, "weight": 2, "radius": 7}
-                map_widget.add(GeoJSON(
-                    data=wave_geojson,
-                    name="長浪監測（TDX）",
-                    point_style=wave_style,
-                    on_click=lambda **kwargs: set_wave_selected(True),
-                ))
-            if show_coral:
-                map_widget.add(GeoJSON(data=CORAL, name="珊瑚生態監測點", point_style=marker_style("#2f9e62", 8)))
+                solara.Checkbox(label=f"長浪監測（{len(wave_geojson['features'])}）", value=show_wave_watch, on_value=set_show_wave_watch)
             solara.display(map_widget)
         with solara.Div(classes=["panel-card", "map-info"]):
-            solara.Markdown("### 景點資訊")
-            options = [{"title": feature["properties"]["name"], "value": feature["properties"]["id"]} for feature in ATTRACTIONS["features"]]
-            solara.Select(label="選擇景點", value=selected_id, values=options, on_value=set_selected_id)
-            description = props.get("description") or "未提供"
-            solara.Markdown(f"**景點名稱：** {props.get('name') or '未提供'}  \n**類型：** {props.get('category') or '未提供'}  \n**經度：** {props.get('longitude', '未提供')}  \n**緯度：** {props.get('latitude', '未提供')}  \n**座標用途：** {props.get('location_type') or '未提供'}  \n**資料更新：** {props.get('source_updated_at') or '未提供'}  \n**簡介：** {description[:180]}{'…' if len(description) > 180 else ''}  \n**資料來源：** [交通部觀光署]({props.get('source')})")
-            if len(description) > 180:
-                with solara.Details("閱讀完整景點介紹"):
-                    solara.Markdown(description)
-            buoy = STATIONS["features"][0]["properties"]
-            solara.Markdown(f"### 浮標\n**{buoy['name']}（{buoy['station_code']}）**｜{buoy['longitude']}, {buoy['latitude']}  \n[中央氣象署資料來源]({buoy['source']})")
+            solara.Markdown("### 點位資訊")
+            attraction_options = [{"title": "未選取景點", "value": ""}] + [
+                {"title": feature["properties"]["name"], "value": feature["properties"]["id"]}
+                for feature in ATTRACTIONS["features"]
+            ]
+            selected_attraction_id = selected_key.split(":", 1)[1] if selected_key and selected_key.startswith("attraction:") else ""
+            def select_from_map_dropdown(value):
+                select_attraction(value or None, set_selected_key, source="map_dropdown")
+            solara.Select(label="選擇景點", value=selected_attraction_id, values=attraction_options,
+                          on_value=select_from_map_dropdown)
+            solara.Button("清除選取", on_click=lambda: clear_selection(set_selected_key), outlined=True, disabled=selected_key is None)
+            solara.Markdown("### 重疊監測點選擇")
+            solara.Markdown("浮標及長浪監測點位置接近；可用下列按鈕明確選擇資料來源，原始座標不變。")
+            buoy_feature = STATIONS["features"][0]
+            solara.Button("查看 CWA 海象浮標", on_click=lambda: select_feature(buoy_feature, "station", set_selected_key), disabled=not show_station)
             wave_info = (wave_snapshot.get("data") or {}).get("liuqiu_monitoring")
-            solara.Markdown("### 長浪監測點")
-            if wave_selected and wave_info:
-                raw_status = escape(wave_info.get("raw_status_text") or "原始狀態未提供")
-                height = wave_info.get("maximum_significant_wave_height_m")
-                period = wave_info.get("period_s")
-                wave_period_label = escape(wave_info.get("monitoring_period_text") or "")
-                height_label = f"{wave_period_label}最大示性浪高" if wave_period_label else "最大示性浪高"
-                solara.Markdown(
-                    f"**{escape(wave_info.get('name') or '未提供')}**  \n"
-                    f"TDX 座標：{wave_info.get('longitude')}, {wave_info.get('latitude')}  \n"
-                    f"原始狀態：{raw_status}  \n"
-                    f"{height_label}：{'暫無資料' if height is None else f'{height:g} m'}  \n"
-                    f"週期：{'暫無資料' if period is None else f'{period:g} s'}  \n"
-                    f"原始更新時間：{escape(wave_info.get('raw_update_time') or '未提供')}"
-                )
-            elif wave_info:
-                solara.Markdown("長浪資料已載入；點擊地圖上的藍色監測點查看資訊。")
+            wave_feature = wave_geojson["features"][0] if wave_geojson["features"] else None
+            if wave_feature:
+                solara.Button("查看 TDX 長浪監測", on_click=lambda: select_feature(wave_feature, "wave_watch", set_selected_key), disabled=not show_wave_watch)
+
+            if selected is None:
+                solara.Markdown(SELECTION_PROMPT)
             else:
-                solara.Markdown(f"{escape(wave_status(wave_snapshot))}。")
-            solara.Markdown(
-                "站碼 46714D 來自 CWA 站表，不是 TDX KML 原始屬性。兩點以名稱及位置對照；"
-                + (f"TDX 與 CWA 點位約相距 {wave_info['distance_to_cwa_m']:.1f} m，地圖縮放時圖示可能重疊。" if wave_info and wave_info.get("distance_to_cwa_m") is not None else "兩筆點位可能接近或重疊。")
-                + "藍色小圓為原始 TDX 座標，橘色點為 CWA 座標，未移動任一點位。"
-            )
-            solara.Markdown("### 圖例與來源\n🔵 海岸遊憩景點　🟠 CWA 海象浮標　🟣 TDX 長浪監測（較小白框點）　🟢 珊瑚監測點  \n景點：交通部觀光署｜浮標：中央氣象署｜長浪：TDX/CWA｜珊瑚：海洋保育署｜底圖：內政部國土測繪中心。海象觀測不代表岸際狀況，不構成下水安全判斷。")
+                kind, feature = selected
+                props = feature.get("properties") or {}
+                if kind == "attraction":
+                    description = props.get("description") or "暫無資料"
+                    solara.Markdown(
+                        f"**景點：** {escape(str(props.get('name') or '暫無資料'))}  \n"
+                        f"**類型：** {escape(str(props.get('category') or '暫無資料'))}  \n"
+                        f"**座標：** {format_data_value(props.get('longitude'))}, {format_data_value(props.get('latitude'))}  \n"
+                        f"**座標用途：** {escape(str(props.get('location_type') or '暫無資料'))}  \n"
+                        f"**資料更新：** {escape(str(props.get('source_updated_at') or '暫無資料'))}  \n"
+                        f"**簡介：** {escape(str(description))}  \n**來源：** [{escape(str(props.get('source') or '來源未提供'))}]({props.get('source') or '#'})"
+                    )
+                elif kind == "station":
+                    data = marine_snapshot.get("data") or {}
+                    solara.Markdown(
+                        f"**CWA 浮標：** {escape(str(props.get('name') or '暫無資料'))}（{escape(str(props.get('station_code') or '站碼未提供'))}）  \n"
+                        f"**座標：** {format_data_value(props.get('longitude'))}, {format_data_value(props.get('latitude'))}  \n"
+                        f"**觀測時間：** {escape(event_time(data.get('observed_at')) if data.get('observed_at') else '暫無資料')}  \n"
+                        f"**浪高：** {show_value(data.get('wave_height_m'), ' m')}；**週期：** {show_value(data.get('wave_period_s'), ' s')}；**波向：** {show_value(data.get('wave_direction_deg'), '°')}  \n"
+                        f"**風速：** {show_value(data.get('wind_speed_ms'), ' m/s')}；**風向：** {show_value(data.get('wind_direction_deg'), '°')}；**海溫：** {show_value(data.get('sea_temperature_c'), ' °C')}  \n"
+                        f"**來源：** [中央氣象署]({props.get('source') or '#'})"
+                    )
+                elif kind == "wave_watch":
+                    details = wave_info or {}
+                    solara.Markdown(
+                        f"**TDX 長浪監測：** {escape(str(details.get('name') or props.get('name') or '暫無資料'))}  \n"
+                        f"**原始狀態：** {escape(str(details.get('raw_status_text') or '暫無資料'))}  \n"
+                        f"**最大示性浪高：** {show_value(details.get('maximum_significant_wave_height_m'), ' m')}；"
+                        f"**週期：** {show_value(details.get('period_s'), ' s')}  \n"
+                        f"**原始更新時間：** {escape(str(details.get('raw_update_time') or '暫無資料'))}  \n"
+                        f"**來源：** [{WAVE_WATCH_API_URL}]({WAVE_WATCH_API_URL})"
+                    )
+                else:
+                    solara.Markdown(
+                        f"**珊瑚監測點：** {escape(str(props.get('name') or '暫無資料'))}  \n"
+                        f"**類型：** {escape(str(props.get('category') or '暫無資料'))}  \n"
+                        f"**座標：** {format_data_value(props.get('longitude'))}, {format_data_value(props.get('latitude'))}  \n"
+                        f"**調查資料：** {escape(str(props.get('survey') or props.get('description') or '暫無資料'))}  \n"
+                        f"**來源：** [{escape(str(props.get('source_name') or '海洋保育署資料'))}]({props.get('source') or '#'})"
+                    )
+            solara.Markdown("景點／監測值只呈現既有來源資料；缺值顯示暫無資料。浮標資料不代表岸際狀況，也不構成安全判斷。")
 
 
 @solara.component
@@ -354,16 +436,18 @@ def WaveWatchTab(snapshot, set_snapshot):
 
 
 @solara.component
-def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buffers,
+def SpatialAnalysisTab(selected_key, set_selected_key, show_buffers, set_show_buffers,
                        show_distance_line, set_show_distance_line, marine_snapshot,
                        wave_mode, set_wave_mode, simulated_wave_direction, set_simulated_wave_direction,
                        coastal_scale, set_coastal_scale, show_coastal_orientation, set_show_coastal_orientation):
     rows = SPATIAL_ANALYSIS["rows"]
-    selected = next((row for row in rows if row["id"] == selected_id), rows[0])
-    selected_feature = ATTRACTION_BY_ID[selected["id"]]
+    selected_id = selected_key.split(":", 1)[1] if selected_key and selected_key.startswith("attraction:") else None
+    selected = next((row for row in rows if row["id"] == selected_id), None)
     summary = SPATIAL_ANALYSIS["summary"]
-    options = [{"title": row["name"], "value": row["id"]} for row in rows]
-    map_widget = create_map(selected_feature, center=(22.32293, 120.37777), zoom=10)
+    options = [{"title": "未選取景點", "value": ""}] + [{"title": row["name"], "value": row["id"]} for row in rows]
+    map_widget = solara.use_memo(lambda: create_map(center=(22.32293, 120.37777), zoom=10), [])
+    # Keep the same Leaflet widget instance, then synchronize its overlays as one stable set.
+    overlays = []
 
     observation = wave_orientation.marine_snapshot_direction(
         marine_snapshot, ttl_seconds=MARINE_CACHE_TTL_SECONDS
@@ -387,64 +471,51 @@ def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buff
         for feature in SPATIAL_ANALYSIS["buffers"]["features"]:
             radius = feature["properties"]["radius_m"]
             color = buffer_colors[radius]
-            map_widget.add(GeoJSON(
+            overlays.append(GeoJSON(
                 data={"type": "FeatureCollection", "features": [feature]},
                 name=f"浮標 {radius // 1000} 公里累積環域",
-                style={"color": color, "weight": 2, "fillColor": color, "fillOpacity": 0.09},
+                style={"color": color, "weight": 2, "fillColor": color, "fillOpacity": 0.09, "interactive": False},
             ))
 
     if show_coastal_orientation:
-        map_widget.add(GeoJSON(
+        overlays.append(GeoJSON(
             data=wave_orientation.STATIC_ORIENTATION["land_geojson"],
             name="2019 琉球鄉行政區面代理",
-            style={"color": "#647c61", "weight": 1, "fillColor": "#dce9df", "fillOpacity": 0.12},
+            style={"color": "#647c61", "weight": 1, "fillColor": "#dce9df", "fillOpacity": 0.12, "interactive": False},
         ))
-        map_widget.add(GeoJSON(
+        overlays.append(GeoJSON(
             data=wave_orientation.STATIC_ORIENTATION["boundary_geojson"],
             name="行政區外環（代理岸線）",
-            style={"color": "#155e75", "weight": 2.2},
+            style={"color": "#155e75", "weight": 2.2, "interactive": False},
         ))
 
-    if show_distance_line:
+    if show_distance_line and selected:
         line_feature = next(
             feature for feature in SPATIAL_ANALYSIS["distance_lines"]["features"]
             if feature["properties"]["id"] == selected["id"]
         )
-        map_widget.add(GeoJSON(
+        overlays.append(GeoJSON(
             data={"type": "FeatureCollection", "features": [line_feature]},
             name=f"{selected['name']}至浮標距離（橘色點線）",
-            style={"color": "#d68a00", "weight": 3, "dashArray": "2,7"},
+            style={"color": "#d68a00", "weight": 3, "dashArray": "2,7", "interactive": False},
         ))
 
-    def select_spatial_feature(**kwargs):
-        clicked_id = (kwargs.get("feature") or {}).get("properties", {}).get("id")
-        if clicked_id in ATTRACTION_BY_ID:
-            set_selected_id(clicked_id)
+    def select_spatial_attraction(event, feature, **metadata):
+        select_feature(feature, "attraction", set_selected_key, source="map:spatial_attraction")
 
-    map_widget.add(GeoJSON(
-        data=ATTRACTIONS,
-        name="海岸遊憩景點",
-        point_style=marker_style("#1687d9", 9),
-        on_click=select_spatial_feature,
-    ))
-    map_widget.add(GeoJSON(
-        data=STATIONS,
-        name="CWA 小琉球浮標 46714D",
-        point_style=marker_style("#f28c28", 11),
-    ))
+    def select_spatial_station(event, feature, **metadata):
+        select_feature(feature, "station", set_selected_key, source="map:spatial_station")
 
     if show_coastal_orientation:
-        map_widget.add(GeoJSON(
+        overlays.append(GeoJSON(
             data=coast_points,
             name=f"最近代理岸線位置（{coastal_scale} m）",
-            point_style=marker_style("#008f68", 6),
-            on_click=select_spatial_feature,
+            point_style={**marker_style("#008f68", 6), "interactive": False},
         ))
-        map_widget.add(GeoJSON(
+        overlays.append(GeoJSON(
             data=normal_lines,
             name=f"海岸向海法線（綠色實線，{coastal_scale} m）",
-            style={"color": "#008f68", "weight": 5, "opacity": 1},
-            on_click=select_spatial_feature,
+            style={"color": "#008f68", "weight": 5, "opacity": 1, "interactive": False},
         ))
         buoy = STATIONS["features"][0]["geometry"]["coordinates"]
         wave_arrow = wave_orientation.direction_feature_collection(
@@ -453,11 +524,38 @@ def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buff
         )
         if wave_arrow["features"]:
             wave_color = "#7041b8" if is_simulation else "#c51b8a"
-            map_widget.add(GeoJSON(
+            overlays.append(GeoJSON(
                 data=wave_arrow,
                 name=f"波浪來向 {direction_text}（指向波源）",
-                style={"color": wave_color, "weight": 6, "opacity": 1, "dashArray": "8,6"},
+                style={"color": wave_color, "weight": 6, "opacity": 1, "dashArray": "8,6", "interactive": False},
             ))
+
+    # Put selectable points after decorative geometry so their visible hit targets stay on top.
+    overlays.append(bind_geojson_click(GeoJSON(
+        data=ATTRACTIONS,
+        name="海岸遊憩景點",
+        point_style=marker_style("#1687d9", 9),
+    ), select_spatial_attraction))
+    overlays.append(bind_geojson_click(GeoJSON(
+        data=STATIONS,
+        name="CWA 小琉球浮標 46714D",
+        point_style=marker_style("#f28c28", 11),
+    ), select_spatial_station))
+
+    selected_map_feature = selected_feature_from_layers(
+        selected_key, [("attraction", ATTRACTIONS), ("station", STATIONS)]
+    )
+    log_info_panel_update("spatial_analysis", selected_key, selected_map_feature is not None)
+    if selected_map_feature:
+        selected_kind, selected_feature = selected_map_feature
+        if selected_kind == "attraction" or selected_kind == "station":
+            def selected_click(event, feature, **metadata):
+                select_feature(feature, selected_kind, set_selected_key,
+                               source=f"map:spatial_selected_{selected_kind}")
+            overlays.append(selected_marker(selected_feature, selected_click))
+
+    sync_map_overlays(map_widget, overlays)
+    log_map_layer_state("spatial_analysis", map_widget)
 
     distance_table = [
         "<div class='table-wrap'><table class='event-table distance-table'><thead><tr>"
@@ -478,9 +576,9 @@ def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buff
         "<th>景點（夾角由小至大）</th><th>代理岸線距離 m</th><th>海岸向海方位°</th>"
         "<th>波浪來向°</th><th>最小夾角°</th><th>探索性幾何阻隔</th></tr></thead><tbody>"
     ]
-    selected_angle = next(row for row in orientation["rows"] if row["id"] == selected["id"])
+    selected_angle = next((row for row in orientation["rows"] if selected and row["id"] == selected["id"]), None)
     for row in orientation["rows"]:
-        selected_mark = " class='selected-distance-row'" if row["id"] == selected_id else ""
+        selected_mark = " class='selected-distance-row'" if selected and row["id"] == selected["id"] else ""
         normal_text = "暫無資料" if row["sea_normal_true_bearing_deg"] is None else f"{row['sea_normal_true_bearing_deg']:.1f}°"
         wave_text = "暫無資料" if row["wave_from_true_bearing_deg"] is None else f"{row['wave_from_true_bearing_deg']:.1f}°"
         angle_text = "暫無資料" if row["angular_difference_deg"] is None else f"{row['angular_difference_deg']:.1f}°"
@@ -495,6 +593,15 @@ def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buff
             f"<td>{normal_text}</td><td>{wave_text}</td><td>{angle_text}</td><td>{blocked_text}</td></tr>"
         )
     angle_table.append("</tbody></table></div>")
+    dafu_spatial_row = next((row for row in rows if "大福" in str(row.get("name", ""))), None)
+    dafu_orientation_row = next((
+        row for row in orientation["rows"]
+        if dafu_spatial_row is not None and row.get("id") == dafu_spatial_row.get("id")
+    ), None)
+    dafu_proxy_distance = (
+        f"{dafu_orientation_row['distance_to_proxy_m']:.1f} m"
+        if dafu_orientation_row is not None else "未提供"
+    )
 
     if is_simulation:
         observation_text = "自訂情境；不是觀測或預報，滑桿調整不呼叫 API。"
@@ -510,7 +617,7 @@ def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buff
         "海岸朝向使用 2019-06 內政部 TOWN_MOI_1080617 琉球鄉行政區面外環代理，並非實測岸線。"
         "WGS 84（EPSG:4326）轉至 TWD97 TM2（EPSG:3826）做公尺分析。</p>"
         "<p>波向是 CWA 定義的波浪來向：真北 0°、順時針增加；夾角為 0–180° 最小夾角。"
-        f"大福漁港距行政區面外環代理約 {selected_angle['distance_to_proxy_m']:.1f} m，港口形狀與行政區界可能造成偏差，"
+        f"大福漁港距行政區面外環代理約 {dafu_proxy_distance}，港口形狀與行政區界可能造成偏差，"
         "代理距離不能當作真實岸際距離。</p>"
         "<p>探索性幾何阻隔由代理岸線沿波浪來向朝波源延伸 5,000 m，起點偏移 5 m，"
         "陸地面向內縮 5 m，射線內部交長大於 10 m 才列為相交。這不模擬波浪折射、繞射、淺化、礁盤、潮位或流場。"
@@ -531,9 +638,13 @@ def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buff
                     on_value=set_wave_mode,
                 )
                 solara.Select(
-                    label="選擇景點", value=selected_id,
-                    values=options, on_value=set_selected_id,
+                    label="選擇景點", value=selected_id or "",
+                    values=options,
+                    on_value=lambda value: select_attraction(value or None, set_selected_key,
+                                                              source="spatial_dropdown"),
                 )
+                solara.Button("清除選取", on_click=lambda: clear_selection(set_selected_key), outlined=True,
+                              disabled=selected_key is None)
                 solara.Select(
                     label="海岸取樣尺度", value=coastal_scale,
                     values=[{"title": "50 m", "value": 50},
@@ -574,18 +685,33 @@ def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buff
                     "角度與幾何結果不代表實際浪況或安全程度。"
                 )
             with solara.Div(classes=["panel-card", "spatial-info-panel"]):
-                solara.Markdown("### 所選景點摘要")
-                summary_lines = [
-                    f"**景點：** {escape(selected['name'])}",
-                    f"**至浮標直線距離：** {selected['distance_m']:.2f} m（{selected['distance_km']:.3f} km）",
-                    f"**累積環域：** 1 km {'是' if selected['within_1km'] else '否'}、2 km {'是' if selected['within_2km'] else '否'}、3 km {'是' if selected['within_3km'] else '否'}",
-                    f"**互斥距離組：** {escape(selected['exclusive_band'])}",
-                    f"**代理岸線距離：** {selected_angle['distance_to_proxy_m']:.1f} m",
-                    f"**向海法線：** {'暫無資料' if selected_angle['sea_normal_true_bearing_deg'] is None else format(selected_angle['sea_normal_true_bearing_deg'], '.1f') + '°'}",
-                    f"**與波向最小夾角：** {'暫無資料' if selected_angle['angular_difference_deg'] is None else format(selected_angle['angular_difference_deg'], '.1f') + '°'}",
-                    f"**資料狀態：** {escape(direction_status)}",
-                ]
-                solara.Markdown("<br/>".join(summary_lines))
+                solara.Markdown("### 點位資訊")
+                solara.Button("清除選取", on_click=lambda: clear_selection(set_selected_key), outlined=True,
+                              disabled=selected_key is None)
+                if selected:
+                    solara.Markdown("**景點摘要**")
+                    summary_lines = [
+                        f"**景點：** {escape(selected['name'])}",
+                        f"**至浮標直線距離：** {selected['distance_m']:.2f} m（{selected['distance_km']:.3f} km）",
+                        f"**累積環域：** 1 km {'是' if selected['within_1km'] else '否'}、2 km {'是' if selected['within_2km'] else '否'}、3 km {'是' if selected['within_3km'] else '否'}",
+                        f"**互斥距離組：** {escape(selected['exclusive_band'])}",
+                        f"**代理岸線距離：** {selected_angle['distance_to_proxy_m']:.1f} m",
+                        f"**向海法線：** {'暫無資料' if selected_angle['sea_normal_true_bearing_deg'] is None else format(selected_angle['sea_normal_true_bearing_deg'], '.1f') + '°'}",
+                        f"**與波向最小夾角：** {'暫無資料' if selected_angle['angular_difference_deg'] is None else format(selected_angle['angular_difference_deg'], '.1f') + '°'}",
+                        f"**資料狀態：** {escape(direction_status)}",
+                    ]
+                    solara.Markdown("<br/>".join(summary_lines))
+                elif selected_key and selected_key.startswith("station:"):
+                    buoy = STATIONS["features"][0]["properties"]
+                    marine = marine_snapshot.get("data") or {}
+                    solara.Markdown(
+                        f"**CWA 浮標：** {escape(str(buoy.get('name') or '暫無資料'))}（{escape(str(buoy.get('station_code') or '站碼未提供'))}）  \n"
+                        f"**觀測時間：** {escape(event_time(marine.get('observed_at')) if marine.get('observed_at') else '暫無資料')}  \n"
+                        f"**浪高：** {show_value(marine.get('wave_height_m'), ' m')}；**週期：** {show_value(marine.get('wave_period_s'), ' s')}；**波向：** {show_value(marine.get('wave_direction_deg'), '°')}  \n"
+                        f"**風速：** {show_value(marine.get('wind_speed_ms'), ' m/s')}；**風向：** {show_value(marine.get('wind_direction_deg'), '°')}；**海溫：** {show_value(marine.get('sea_temperature_c'), ' °C')}"
+                    )
+                else:
+                    solara.Markdown(SELECTION_PROMPT)
                 solara.Markdown("距離或方向關係不代表景點安全或適合下水。")
         with solara.Div(classes=["panel-card", "spatial-results"]):
             solara.Markdown("### 景點至浮標距離排序")
@@ -624,13 +750,12 @@ def SpatialAnalysisTab(selected_id, set_selected_id, show_buffers, set_show_buff
 
 @solara.component
 def Page():
-    selected_id, set_selected_id = solara.use_state(ATTRACTION_IDS[0])
+    selected_id, set_selected_id = solara.use_state(None)
     show_attractions, set_show_attractions = solara.use_state(True)
     show_station, set_show_station = solara.use_state(True)
     show_coral, set_show_coral = solara.use_state(False)
     show_wave_watch, set_show_wave_watch = solara.use_state(True)
-    wave_selected, set_wave_selected = solara.use_state(False)
-    spatial_selected_id, set_spatial_selected_id = solara.use_state(SPATIAL_ANALYSIS["rows"][0]["id"])
+    spatial_selected_id, set_spatial_selected_id = solara.use_state(None)
     show_spatial_buffers, set_show_spatial_buffers = solara.use_state(True)
     show_spatial_line, set_show_spatial_line = solara.use_state(True)
     wave_mode, set_wave_mode = solara.use_state("observation")
@@ -745,7 +870,7 @@ def Page():
                 MapTab(selected_id, set_selected_id, show_attractions, set_show_attractions,
                        show_station, set_show_station, show_coral, set_show_coral,
                        show_wave_watch, set_show_wave_watch, wave_snapshot,
-                       wave_selected, set_wave_selected)
+                       marine_snapshot)
             elif active_tab == 2:
                 TideTab(tide_snapshot, set_tide_snapshot)
             elif active_tab == 3:

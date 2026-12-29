@@ -22,6 +22,12 @@ from services.marine_history import (
     wave_direction_distribution,
     wind_direction_distribution,
 )
+from services.historical_coastal_analysis import (
+    BIN_COLORS,
+    BIN_LABELS,
+    SCALES_M,
+    load_analysis as load_coastal_history_analysis,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -344,6 +350,113 @@ def _raw_table(rows: list[dict[str, object]], page: int, page_size: int = 25) ->
     )
 
 
+def _coastal_stack_svg(sites: list[dict[str, object]]) -> str:
+    width, height, left, top, bar_width, row_gap, bar_height = 820, 315, 170, 30, 560, 43, 24
+    parts = [f'<svg class="history-svg" viewBox="0 0 {width} {height}" role="img" aria-label="六景點歷史波向夾角分組百分比">']
+    for row, site in enumerate(sites):
+        y = top + row * row_gap
+        name = escape(str(site["attraction_name"]))
+        parts.append(f'<text x="{left - 10}" y="{y + 17}" text-anchor="end" class="axis-label">{name}</text>')
+        x = left
+        for index, item in enumerate(site["bins"]):
+            segment = bar_width * float(item["percent"]) / 100
+            parts.append(f'<rect x="{x:.2f}" y="{y}" width="{segment:.2f}" height="{bar_height}" fill="{BIN_COLORS[index]}"><title>{escape(item["label"])}：{item["count"]} 筆（{item["percent"]:.1f}%）</title></rect>')
+            if float(item["percent"]) >= 10:
+                parts.append(f'<text x="{x + segment / 2:.2f}" y="{y + 16}" text-anchor="middle" class="bar-label">{item["percent"]:.0f}%</text>')
+            x += segment
+        parts.append(f'<text x="{left + bar_width + 10}" y="{y + 17}" class="axis-label">N={site["valid_count"]}</text>')
+    legend_y = top + len(sites) * row_gap + 5
+    x = left
+    for index, label in enumerate(BIN_LABELS):
+        parts.append(f'<rect x="{x}" y="{legend_y}" width="16" height="16" fill="{BIN_COLORS[index]}"/><text x="{x + 22}" y="{legend_y + 13}" class="axis-label">{escape(label)}</text>')
+        x += 155
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _coastal_stats_html(sites: list[dict[str, object]]) -> str:
+    head = "<div class='history-table-wrap'><table class='history-table'><thead><tr><th>景點</th><th>有效 N</th>"
+    head += "".join(f"<th>{escape(label)} 筆／%</th>" for label in BIN_LABELS)
+    head += "<th>平均夾角 °</th><th>中位夾角 °</th></tr></thead><tbody>"
+    body = []
+    for site in sites:
+        bins = "".join(f"<td>{item['count']}／{item['percent']:.1f}%</td>" for item in site["bins"])
+        body.append(f"<tr><th>{escape(str(site['attraction_name']))}</th><td>{site['valid_count']}</td>{bins}<td>{_fmt(site['mean_angle_deg'])}</td><td>{_fmt(site['median_angle_deg'])}</td></tr>")
+    return head + "".join(body) + "</tbody></table></div>"
+
+
+def _angle_history_svg(site: dict[str, object]) -> str:
+    series = site["series"]
+    if not series:
+        return '<div class="history-empty-chart">所選期間沒有有效波向資料。</div>'
+    width, height, left, right, top, bottom = 900, 300, 55, 20, 25, 45
+    plot_w, plot_h = width - left - right, height - top - bottom
+    numeric = [item["observed_at"].timestamp() for item in series]
+    min_x, max_x = min(numeric), max(numeric)
+    if min_x == max_x:
+        max_x = min_x + 1
+    points = []
+    for stamp, item in zip(numeric, series):
+        x = left + plot_w * (stamp - min_x) / (max_x - min_x)
+        y = top + plot_h * (180 - float(item["angle_deg"])) / 180
+        points.append((x, y, item))
+    parts = [f'<svg class="history-svg" viewBox="0 0 {width} {height}" role="img" aria-label="{escape(site["attraction_name"])}歷史波向與海岸朝向最小夾角">']
+    for tick in (0, 45, 90, 135, 180):
+        y = top + plot_h * (180 - tick) / 180
+        parts.append(f'<line x1="{left}" y1="{y:.1f}" x2="{width-right}" y2="{y:.1f}" class="grid-line"/><text x="{left-8}" y="{y+4:.1f}" text-anchor="end" class="axis-label">{tick}°</text>')
+    segments: list[list[tuple[float, float, dict[str, object]]]] = []
+    for point in points:
+        if not segments or (point[2]["observed_at"] - segments[-1][-1][2]["observed_at"]).total_seconds() > 5400:
+            segments.append([])
+        segments[-1].append(point)
+    for segment in segments:
+        if len(segment) > 1:
+            parts.append('<polyline fill="none" stroke="#1769aa" stroke-width="1.5" points="' + " ".join(f"{x:.2f},{y:.2f}" for x, y, _ in segment) + '"/>')
+    for x, y, item in points:
+        stamp = item["observed_at"]
+        when = stamp.astimezone(TAIPEI).isoformat(timespec="minutes") if stamp.tzinfo else str(stamp)
+        parts.append(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="2.3"><title>{escape(when)}；波向 {item["wave_direction_deg"]:.1f}°；最小夾角 {item["angle_deg"]:.1f}°</title></circle>')
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+@solara.component
+def HistoricalCoastalComparison(start_date: date, end_date: date):
+    scale, set_scale = solara.use_state(100)
+    selected_name, set_selected_name = solara.use_state("花瓶岩")
+    try:
+        data = load_coastal_history_analysis(start_date, end_date)
+    except (OSError, ValueError, duckdb.Error) as exc:
+        solara.Warning(f"歷史波向與海岸朝向分析無法載入：{exc}")
+        return
+    sites = data["scales"][scale]
+    names = [str(site["attraction_name"]) for site in sites]
+    if selected_name not in names:
+        selected_name = names[0]
+    selected = next(site for site in sites if site["attraction_name"] == selected_name)
+    solara.Markdown("### 歷史波向與海岸朝向比較")
+    solara.Markdown(
+        f"期間 **{start_date} 至 {end_date}**；46714D 有效波向 **N={data['valid_wave_direction_count']}**。"
+        "夾角為 CWA 波浪來向與景點代理向海法線的 0–180° 最小夾角。"
+    )
+    solara.Select(label="海岸取樣尺度", values=list(SCALES_M), value=scale, on_value=set_scale)
+    solara.Markdown("#### 六景點夾角分組（100% 堆疊）")
+    solara.Markdown(f"每景點百分比分母為該列有效配對 N={data['valid_wave_direction_count']}；波向缺值已排除。")
+    solara.Markdown(_coastal_stack_svg(sites))
+    solara.Markdown(_coastal_stats_html(sites))
+    solara.Select(label="歷史夾角時間序列景點", values=names, value=selected_name, on_value=set_selected_name)
+    solara.Markdown(f"#### {escape(selected_name)}歷史夾角（{scale} m）")
+    solara.Markdown(_angle_history_svg(selected))
+    solara.Markdown("#### 50、100、200 公尺尺度敏感度")
+    sensitivity = [next(item for item in data["scales"][scale_item] if item["attraction_name"] == selected_name) for scale_item in SCALES_M]
+    solara.Markdown(_coastal_stats_html(sensitivity))
+    solara.Markdown(
+        "資料來源：CWA O-B0075 歷史資料庫（浮標 46714D，波浪來向）；V3.2 六景點代理海岸朝向成果。"
+        "海岸朝向取自 2019 年鄉鎮行政區面外環，不是實測岸線；觀測約 30 天且來自單一浮標。"
+        "夾角只描述方向幾何關係，不建立危險／安全分級，也不代表波浪實際抵岸方向或景點海況。"
+    )
+
+
 @solara.component
 def HistoryTab():
     coverage = get_history_coverage()
@@ -432,6 +545,8 @@ def HistoryTab():
                 solara.Markdown(f"#### {title}　有效資料 N={denominator}；百分比分母 N={denominator}")
                 solara.Markdown(_rose_svg(counts, title))
                 solara.Markdown(_rose_counts_html(counts))
+
+    HistoricalCoastalComparison(start_date, end_date)
 
     solara.Markdown("### 每日統計")
     solara.Markdown("每日方向使用圓形平均；每天筆數與各指標有效值數可由摘要表核對。")
