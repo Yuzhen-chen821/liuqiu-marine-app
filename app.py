@@ -8,12 +8,21 @@ from zoneinfo import ZoneInfo
 import solara
 from ipyleaflet import DrawControl, FullScreenControl, GeoJSON, LayersControl, ScaleControl, TileLayer, WidgetControl
 from leafmap.leafmap import Map as LeafmapMap
-from services.marine_api import TTL_SECONDS as MARINE_CACHE_TTL_SECONDS, get_marine_data
-from services.tide_api import get_tide_data, upcoming_events
-from services.wave_watch_api import API_URL_DEFAULT as WAVE_WATCH_API_URL, get_wave_watch_data
+from services.marine_api import TTL_SECONDS as MARINE_CACHE_TTL_SECONDS
+from services.tide_api import upcoming_events
+from services.wave_watch_api import API_URL_DEFAULT as WAVE_WATCH_API_URL
 from services.spatial_analysis import analyze_spatial_data
 from services import wave_orientation
 from services.marine_history_ui import HistoryTab
+from services.data_mode import (
+    LIVE_MODE,
+    SNAPSHOT_MODE,
+    default_mode,
+    get_bundle,
+    get_dataset,
+    get_page_bundle,
+    has_invalid_environment_mode,
+)
 from services.map_interaction import (
     SELECTION_PROMPT,
     bind_geojson_click,
@@ -188,13 +197,15 @@ def selected_marker(feature, on_click):
 
 
 @solara.component
-def MarineTab(snapshot, tide_snapshot, set_snapshot, wave_snapshot, navigate_wave):
+def MarineTab(snapshot, tide_snapshot, refresh_marine, wave_snapshot, navigate_wave, data_mode):
     data = snapshot.get("data") or {}
     tide_data = tide_snapshot.get("data") or {}
     next_tides = upcoming_events(tide_data)
     high, low = next_tides["next_high"], next_tides["next_low"]
     if snapshot.get("stale"):
         solara.Warning(f"海象資料已過期；浮標觀測時間：{event_time(data.get('observed_at'))}；{snapshot.get('last_error') or ''}")
+    elif snapshot.get("data") and data_mode == SNAPSHOT_MODE:
+        solara.Info(f"快照模式｜浮標原始觀測時間：{event_time(data.get('observed_at'))}｜非即時資料")
     elif snapshot.get("data"):
         solara.Info(f"浮標觀測時間：{event_time(data.get('observed_at'))}｜API 最後成功擷取：{event_time(snapshot.get('last_successful_fetch_at'))}")
     else:
@@ -216,7 +227,8 @@ def MarineTab(snapshot, tide_snapshot, set_snapshot, wave_snapshot, navigate_wav
         f"<div class='summary-card'>下一次乾潮<strong>{event_time(low.get('datetime')) if low else '暫無資料'}</strong>{event_height(low)}</div>"
         "</div>"
     )
-    solara.Button("更新即時海象", on_click=lambda: set_snapshot(get_marine_data(force_refresh=True)), color="primary")
+    solara.Button("重新載入海象快照" if data_mode == SNAPSHOT_MODE else "更新即時海象",
+                  on_click=refresh_marine, color="primary")
     wave_data = (wave_snapshot.get("data") or {}).get("liuqiu_monitoring")
     raw_status = wave_data.get("raw_status_text") if wave_data else None
     if wave_snapshot.get("stale"):
@@ -356,10 +368,15 @@ def MapTab(selected_key, set_selected_key, show_attractions, set_show_attraction
 
 
 @solara.component
-def TideTab(snapshot, set_snapshot):
+def TideTab(snapshot, refresh_tide, data_mode):
     data = snapshot.get("data") or {}
     if snapshot.get("stale"):
         solara.Warning(f"潮汐資料已過期；顯示最後成功資料。{snapshot.get('last_error') or ''}")
+    elif snapshot.get("data") and data_mode == SNAPSHOT_MODE:
+        data_range = snapshot["data"].get("events") or []
+        first = data_range[0].get("datetime") if data_range else None
+        last = data_range[-1].get("datetime") if data_range else None
+        solara.Info(f"快照模式｜琉球鄉預報事件：{event_time(first)} 至 {event_time(last)}｜非即時資料")
     elif snapshot.get("data"):
         solara.Info(f"資料取得時間：{event_time(snapshot.get('last_successful_fetch_at'))}")
     else:
@@ -394,12 +411,13 @@ def TideTab(snapshot, set_snapshot):
     rows.append("</tbody></table></div>")
     solara.Markdown("#### 滿乾潮預報事件表")
     solara.Markdown("".join(rows))
-    solara.Button("更新潮汐預報", on_click=lambda: set_snapshot(get_tide_data(force_refresh=True)), color="primary")
+    solara.Button("重新載入潮汐快照" if data_mode == SNAPSHOT_MODE else "更新潮汐預報",
+                  on_click=refresh_tide, color="primary")
     solara.Markdown(f"資料來源：中央氣象署 F-A0021-001｜預報地點：{data.get('location_name', '屏東縣琉球鄉')}（LocationId {data.get('location_id', '10013220')}）｜潮高欄位 AboveLocalMSL（相對當地平均海平面，cm）｜API 呼叫 {snapshot.get('counts', {}).get('attempts', 0)} 次。")
 
 
 @solara.component
-def WaveWatchTab(snapshot, set_snapshot):
+def WaveWatchTab(snapshot, refresh_wave_watch, data_mode):
     data = snapshot.get("data") or {}
     monitoring = data.get("liuqiu_monitoring") or {}
     if snapshot.get("stale"):
@@ -411,6 +429,8 @@ def WaveWatchTab(snapshot, set_snapshot):
             solara.Warning("目前沒有可用的長浪監測資料；這不代表沒有警示或安全。")
     elif not monitoring:
         solara.Warning("回應中未匹配到小琉球監測點；這不代表沒有警示。")
+    elif data_mode == SNAPSHOT_MODE:
+        solara.Info(f"快照模式｜原始監測更新時間：{escape(monitoring.get('raw_update_time') or '未提供')}｜非即時資料")
     else:
         solara.Info(f"資料狀態：{escape(wave_status(snapshot))}｜API 最後成功擷取：{event_time(snapshot.get('last_successful_fetch_at'))}")
 
@@ -427,7 +447,8 @@ def WaveWatchTab(snapshot, set_snapshot):
             ("TDX KML 座標（經度、緯度）", f"{monitoring.get('longitude')}, {monitoring.get('latitude')}"),
             ("CWA 對照站碼", escape(monitoring.get("station_code") or "未能對照")),
             ("原始監測更新時間（保留原文）", escape(monitoring.get("raw_update_time") or "未提供")),
-            ("API 最後成功擷取時間", event_time(snapshot.get("last_successful_fetch_at"))),
+            ("快照檔案時間" if data_mode == SNAPSHOT_MODE else "API 最後成功擷取時間",
+             event_time(snapshot.get("snapshot_file_time") if data_mode == SNAPSHOT_MODE else snapshot.get("last_successful_fetch_at"))),
         ]
         rows_html = "<div class='table-wrap'><table class='event-table key-value-table'><tbody>" + "".join(
             f"<tr><th>{escape(label)}</th><td>{value}</td></tr>" for label, value in rows
@@ -436,7 +457,8 @@ def WaveWatchTab(snapshot, set_snapshot):
     else:
         solara.Markdown("小琉球資料尚未取得；各項監測值與狀態均不以其他測站或快照補值。")
 
-    solara.Button("更新長浪監測", on_click=lambda: set_snapshot(get_wave_watch_data(force_refresh=True)), color="primary")
+    solara.Button("重新載入長浪快照" if data_mode == SNAPSHOT_MODE else "更新長浪監測",
+                  on_click=refresh_wave_watch, color="primary")
     attempts = snapshot.get("counts", {}).get("api_request_attempts", 0)
     solara.Markdown(
         f"資料來源：[TDX CWA 長浪監測 API]({WAVE_WATCH_API_URL})｜API 請求 {attempts} 次｜"
@@ -768,6 +790,8 @@ def SpatialAnalysisTab(selected_key, set_selected_key, show_buffers, set_show_bu
 
 @solara.component
 def Page():
+    initial_mode = default_mode()
+    data_mode, set_data_mode = solara.use_state(initial_mode)
     selected_id, set_selected_id = solara.use_state(None)
     show_attractions, set_show_attractions = solara.use_state(True)
     show_station, set_show_station = solara.use_state(True)
@@ -781,13 +805,42 @@ def Page():
     coastal_scale, set_coastal_scale = solara.use_state(100)
     show_coastal_orientation, set_show_coastal_orientation = solara.use_state(True)
     active_tab, set_active_tab = solara.use_state(0)
-    # 三個服務分別取得程序共用快取；切換頁籤或景點不會重取資料。
-    initial_marine = solara.use_memo(get_marine_data, [])
-    marine_snapshot, set_marine_snapshot = solara.use_state(initial_marine)
-    initial_tide = solara.use_memo(get_tide_data, [])
-    tide_snapshot, set_tide_snapshot = solara.use_state(initial_tide)
-    initial_wave = solara.use_memo(get_wave_watch_data, [])
-    wave_snapshot, set_wave_snapshot = solara.use_state(initial_wave)
+    # 預設離線快照；首次進站不會呼叫 CWA、TDX 或 TDX Token API。
+    initial_bundle = solara.use_memo(
+        lambda: (get_bundle(SNAPSHOT_MODE) if initial_mode == SNAPSHOT_MODE
+                 else get_page_bundle(LIVE_MODE, 0)),
+        [],
+    )
+    marine_snapshot, set_marine_snapshot = solara.use_state(initial_bundle["marine"])
+    tide_snapshot, set_tide_snapshot = solara.use_state(initial_bundle["tide"])
+    wave_snapshot, set_wave_snapshot = solara.use_state(initial_bundle["wave_watch"])
+
+    def load_live_datasets_for_tab(tab_index):
+        # 只有正在看的頁面所需資料會進入 Live getter；服務 TTL 會去重。
+        setters = {"marine": set_marine_snapshot, "tide": set_tide_snapshot,
+                   "wave_watch": set_wave_snapshot}
+        for dataset, snapshot in get_page_bundle(LIVE_MODE, tab_index).items():
+            setters[dataset](snapshot)
+
+    def select_tab(tab_index):
+        if data_mode == LIVE_MODE:
+            load_live_datasets_for_tab(tab_index)
+        set_active_tab(tab_index)
+
+    def change_data_mode(mode):
+        if mode == data_mode:
+            return
+        if mode == SNAPSHOT_MODE:
+            bundle = get_bundle(SNAPSHOT_MODE)
+            set_marine_snapshot(bundle["marine"])
+            set_tide_snapshot(bundle["tide"])
+            set_wave_snapshot(bundle["wave_watch"])
+        else:
+            load_live_datasets_for_tab(active_tab)
+        set_data_mode(mode)
+
+    def refresh_dataset(dataset, setter):
+        setter(get_dataset(data_mode, dataset, force_refresh=True))
 
     solara.Title("小琉球海象與海岸遊憩安全監控平台")
     solara.Style("""
@@ -926,25 +979,54 @@ def Page():
             solara.Markdown("<h1>小琉球海象與海岸遊憩安全監控平台</h1><p>Liuqiu Marine Monitoring</p>")
         # 導覽按鈕與頁面內容分屬不同容器，避免內容被放進 Vuetify Tabs 標頭列。
         with solara.Div(classes=["page-navigation"]):
-            solara.Button("即時監測", on_click=lambda: set_active_tab(0), color="#073b5c" if active_tab == 0 else None, outlined=active_tab != 0)
-            solara.Button("海岸遊憩地圖", on_click=lambda: set_active_tab(1), color="#073b5c" if active_tab == 1 else None, outlined=active_tab != 1)
-            solara.Button("潮汐預報", on_click=lambda: set_active_tab(2), color="#073b5c" if active_tab == 2 else None, outlined=active_tab != 2)
-            solara.Button("長浪監測", on_click=lambda: set_active_tab(3), color="#073b5c" if active_tab == 3 else None, outlined=active_tab != 3)
-            solara.Button("空間分析", on_click=lambda: set_active_tab(4), color="#073b5c" if active_tab == 4 else None, outlined=active_tab != 4)
-            solara.Button("歷史海象分析", on_click=lambda: set_active_tab(5), color="#073b5c" if active_tab == 5 else None, outlined=active_tab != 5)
+            solara.Button("即時監測", on_click=lambda: select_tab(0), color="#073b5c" if active_tab == 0 else None, outlined=active_tab != 0)
+            solara.Button("海岸遊憩地圖", on_click=lambda: select_tab(1), color="#073b5c" if active_tab == 1 else None, outlined=active_tab != 1)
+            solara.Button("潮汐預報", on_click=lambda: select_tab(2), color="#073b5c" if active_tab == 2 else None, outlined=active_tab != 2)
+            solara.Button("長浪監測", on_click=lambda: select_tab(3), color="#073b5c" if active_tab == 3 else None, outlined=active_tab != 3)
+            solara.Button("空間分析", on_click=lambda: select_tab(4), color="#073b5c" if active_tab == 4 else None, outlined=active_tab != 4)
+            solara.Button("歷史海象分析", on_click=lambda: select_tab(5), color="#073b5c" if active_tab == 5 else None, outlined=active_tab != 5)
+        with solara.Div(classes=["panel-card", "data-mode-panel"]):
+            solara.Markdown("### 全站資料模式")
+            solara.Button("快照模式（離線展示）", on_click=lambda: change_data_mode(SNAPSHOT_MODE),
+                          color="#073b5c" if data_mode == SNAPSHOT_MODE else None,
+                          outlined=data_mode != SNAPSHOT_MODE)
+            solara.Button("即時模式（使用 API）", on_click=lambda: change_data_mode(LIVE_MODE),
+                          color="#073b5c" if data_mode == LIVE_MODE else None,
+                          outlined=data_mode != LIVE_MODE)
+            if has_invalid_environment_mode():
+                solara.Warning("MARINE_DATA_MODE 僅接受 live 或 snapshot；已保守使用 Snapshot。")
+            if data_mode == SNAPSHOT_MODE:
+                marine_data = marine_snapshot.get("data") or {}
+                tide_data = tide_snapshot.get("data") or {}
+                tide_events = tide_data.get("events") or []
+                wave_data = (wave_snapshot.get("data") or {}).get("liuqiu_monitoring") or {}
+                marine_observed = event_time(marine_data.get("observed_at")) if marine_data else "未取得"
+                tide_range = (f"{event_time(tide_events[0].get('datetime'))} 至 {event_time(tide_events[-1].get('datetime'))}"
+                              if tide_events else "未取得")
+                wave_update = escape(wave_data.get("raw_update_time") or "未提供") if wave_data else "未取得"
+                solara.Warning("目前為快照模式：資料非即時；不會呼叫 CWA 海象／潮汐 API、TDX 長浪 API 或 TDX Token API。")
+                solara.Markdown(
+                    f"海象原始觀測：{marine_observed}（中央氣象署 O-B0075-001）；"
+                    f"琉球潮汐預報事件：{tide_range}（中央氣象署 F-A0021-001）；"
+                    f"長浪原始更新時間：{wave_update}（TDX Wave Watch）。"
+                    "快照目前只讀本機既有檔案；授權再散布尚未確認，部署映像與 Git 不包含這些檔案。"
+                )
+            else:
+                solara.Info("目前為即時模式；進入各即時資料頁時才檢查既有共用 TTL 快取。歷史頁及景點選取不觸發 API；無背景輪詢。")
         with solara.Div(classes=["page-content"]):
             if active_tab == 0:
-                MarineTab(marine_snapshot, tide_snapshot, set_marine_snapshot,
-                          wave_snapshot, lambda: set_active_tab(3))
+                MarineTab(marine_snapshot, tide_snapshot,
+                          lambda: refresh_dataset("marine", set_marine_snapshot),
+                          wave_snapshot, lambda: select_tab(3), data_mode)
             elif active_tab == 1:
                 MapTab(selected_id, set_selected_id, show_attractions, set_show_attractions,
                        show_station, set_show_station, show_coral, set_show_coral,
                        show_wave_watch, set_show_wave_watch, wave_snapshot,
                        marine_snapshot)
             elif active_tab == 2:
-                TideTab(tide_snapshot, set_tide_snapshot)
+                TideTab(tide_snapshot, lambda: refresh_dataset("tide", set_tide_snapshot), data_mode)
             elif active_tab == 3:
-                WaveWatchTab(wave_snapshot, set_wave_snapshot)
+                WaveWatchTab(wave_snapshot, lambda: refresh_dataset("wave_watch", set_wave_snapshot), data_mode)
             elif active_tab == 4:
                 SpatialAnalysisTab(spatial_selected_id, set_spatial_selected_id,
                                    show_spatial_buffers, set_show_spatial_buffers,

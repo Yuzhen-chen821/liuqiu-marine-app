@@ -1,6 +1,6 @@
 # 小琉球海象與海岸遊憩安全監控平台
 
-目前開發版本：**V4.3.2（本機版本保存）**。六個頁面包含即時監測、海岸遊憩地圖、潮汐預報、長浪監測、空間分析及歷史海象分析。本專案使用 Python 3.12、Solara、Leafmap（ipyleaflet 後端）與 DuckDB。平台展示官方觀測、預報及空間分析結果，不提供安全分級或下水建議。部署前檢查詳見 `reports/v50_deployment_readiness.md`。
+目前開發版本：**V5.2.0（本機版本）**。六個頁面包含即時監測、海岸遊憩地圖、潮汐預報、長浪監測、空間分析及歷史海象分析。本專案使用 Python 3.12、Solara、Leafmap（ipyleaflet 後端）與 DuckDB。平台展示官方觀測、預報及空間分析結果，不提供安全分級或下水建議。部署前檢查詳見 `reports/v50_deployment_readiness.md` 與 `reports/v52_release_notes.md`。
 
 ## 本機啟動
 
@@ -11,10 +11,13 @@ $env:CWA_API_KEY = "你的中央氣象署 API Key"
 $env:TDX_CLIENT_ID = "你的 TDX Client ID"
 $env:TDX_CLIENT_SECRET = "你的 TDX Client Secret"
 $env:TDX_WAVE_WATCH_URL = "https://tdx.transportdata.tw/api/cwa/api/v1/MED/product/raster/analysis/Wave_Watch"
+$env:MARINE_DATA_MODE = "snapshot"
 & .\.venv\Scripts\python.exe -m solara run app.py --host 127.0.0.1 --port 8769
 ```
 
 金鑰與 Client Secret 只透過環境變數讀取，不要寫入程式、README、驗證報告、`.env` 或 Git。未設定 TDX 變數時，長浪頁顯示尚未設定；CWA 海象及潮汐頁仍各自運作。
+
+`MARINE_DATA_MODE` 可設為 `snapshot` 或 `live`。未設定或值無效時保守使用 `snapshot`。Render 若要預設即時資料，請在 Dashboard 的 Environment Variables 設定 `MARINE_DATA_MODE=live`；這不會將 API 憑證放入 image 或 Git。Snapshot 缺檔時顯示缺資料，不會自動回退到 Live。
 
 ## 頁面與資料
 
@@ -81,3 +84,27 @@ V4.3.2 調整六頁響應式版面：手機導覽為兩欄三列、即時海象�
 - 本機 DuckDB 有 721 筆小琉球浮標觀測，但 `.gitignore` 與 `.dockerignore` 均排除該資料庫及 CWA 原始 ZIP。政府資料開放平臺將 dataset 122138 標為「政府資料開放授權條款第 1 版」，CWA 的 O-B0075-001／002 產品頁則標為「氣象資料開放平臺使用規範」；在兩者授權適用關係獲 CWA 確認前，歷史快照不納入部署或 Git。沒有資料庫時，歷史頁顯示缺少資料庫提示，其餘頁面仍可使用。
 - 歷史快照若取得明確部署授權，優先採可檢查的 46714D CSV 加離線初始化程式，並在 Docker image build 階段建成唯讀 DuckDB。這讓免費 Render 服務重建時能由固定快照重現，不需付費持久磁碟；資料更新需重新審核授權、更新快照並重建 image。Render 一般檔案系統是暫存，執行期間的寫入不作為長期保存方式。
 - Docker CLI 未安裝於目前工作環境，故本機 Docker build 與容器啟動尚未實測；請以報告列出的 Render build/start 驗收項目確認。
+
+## V5.1 歷史快照初始化準備
+
+新增 `services/marine_history_snapshot.py` 與 `scripts/build_marine_history_snapshot.py`，支援從既有 DuckDB 唯讀匯出完整欄位 CSV、檢查 SHA-256／record hash／測站與時間／筆數／有效波向，並在 Docker builder stage 從 CSV 初始化 `data/processed/marine_history/marine_history.duckdb`。預設核對目標為 721 筆、717 筆有效波向，以及 2026-11-27 23:00 至 2026-12-27 23:00（UTC+08）。Builder 需要快照 manifest 明確註記 `license_confirmed: true`；CSV 匯出命令也需要 `--confirm-license`。
+
+尚未確認 CWA 歷史資料快照可公開再散布，因此沒有匯出真實 CSV、沒有建立真實部署資料庫，也沒有 push 或重新部署。`.gitignore` 排除 `data/deploy_private/`；`.dockerignore` 只允許將來經核准的 CSV 與 manifest 作為 Docker build input。Runtime image 從 builder 只複製 App、服務模組及 `data/processed/`，不複製私有輸入 CSV。沒有快照時 Docker build 明確略過 DB；歷史頁維持缺資料提示，其餘五頁照常載入。
+
+本次初始化流程只用單元測試中的合成三筆資料驗證，結果與合成來源 DB 的所有觀測欄位及歷史分析相同。真實 721 筆資料只作唯讀完整性盤點，尚未用 CSV 重建；Docker build 尚未執行。詳見 `reports/v51_history_snapshot_validation.md`。
+
+## V5.2 全站 Live／Snapshot 展示模式
+
+網站現在預設使用 **快照模式（Snapshot）**。它只離線讀取本機既有的 CWA 海象 JSON、琉球鄉潮汐 JSON 與 TDX Wave Watch ZIP；不呼叫 CWA 海象／潮汐 API、TDX 資料 API 或 TDX Token API。介面會標出浮標觀測時間、潮汐預報事件範圍與 TDX 原始更新時間，並提醒資料不是即時資料。快照資料只在本機工作目錄存在；授權再散布尚未確認，因此 `.dockerignore` 與 `.gitignore` 仍排除原始快照。Render 若沒有核准並提供快照，會顯示缺資料狀態，不會回退到 Live。
+
+使用者可手動切到 **即時模式（Live）**。只有進入需要即時資料的頁面時才呼叫該頁資料來源，並使用現有程序共用快取：CWA 海象 TTL 900 秒、CWA 潮汐 TTL 86400 秒、TDX Wave Watch TTL 3600 秒（專案設計值）。景點選擇不觸發資料請求；歷史頁不呼叫即時 API。各頁更新按鈕只更新該資料來源。TDX access token 仍由既有服務依 `expires_in` 共用快取。即時連線仍需在本機 PowerShell 或 Render Dashboard 設定環境變數。
+
+### 額度估算與限制
+
+在持續有人選用 Live、且每一服務每次 TTL 到期後都再次被使用的條件下，單一 Python 程序的理論呼叫上限約為：CWA 海象 `86400/900 = 96` 次／日（約 2,880 次／30 日）、CWA 潮汐最多 1 次／日（約 30 次／30 日）、TDX Wave Watch `86400/3600 = 24` 次／日（約 720 次／30 日），另加 TDX Token 約 1 次／日（約 30 次／30 日，依 86,400 秒效期與更新緩衝）。總計約 122 次 HTTP 請求／日、3,660 次／30 日。這是「快取到期後仍持續有人觸發」估算；無人切入 Live 時為 0 次。多個服務程序／Render instance 各有自己的程序快取，無法共用上述單程序上限；手動強制更新也可能增加請求。
+
+CWA 官方文件未在查到的開發指南／FAQ 中列出本專案授權碼的固定每日呼叫額度，需以會員後台使用統計及該 API Key 實際方案為準。TDX 通用 Swagger 頁列出部分服務的計次／計量換算，但長浪產品專屬頁未證明 Wave Watch 適用同一點數費率；因此上列 TDX 次數不換算成點數或費用。Wave Watch 已實測回傳 ZIP（內含 KMZ），這是 payload 自身壓縮；既有測試摘要未保存可確認的 HTTP `Content-Encoding` 值，故 HTTP gzip 支援仍未確認。TDX 通用 OData 說明建議 `$select`，但沒有 Wave Watch endpoint schema 證明此 ZIP 產品接受 OData 參數；程式不加入 `$select`。詳見 `reports/final_spec_compliance.md`。
+
+## 版本紀錄
+
+- **V5.2.0（本機版）**：以 `MARINE_DATA_MODE` 控制啟動預設值；Snapshot 預設離線展示，Render 可明確設定 Live。Live 僅在進入需要的資料頁時使用既有 TTL；保留六頁與歷史查詢。發行檢查及未驗證項目見 `reports/v52_release_notes.md`、`reports/final_spec_compliance.md`。

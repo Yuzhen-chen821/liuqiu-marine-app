@@ -9,6 +9,14 @@ data/raw/
 data/processed/marine_history/
 reports/
 tests/
-scripts/
+scripts/*
+!scripts/
+!scripts/build_marine_history_snapshot.py
 notebooks/
 outputs/
+.env
+.env.*
+data/deploy_private/*
+!data/deploy_private/
+!data/deploy_private/marine_history.csv
+!data/deploy_private/marine_history_manifest.json
