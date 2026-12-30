@@ -88,6 +88,42 @@ class DataModeTests(unittest.TestCase):
         self.assertEqual(result["data"]["station_id"], "46714D")
         self.assertEqual(result["data"]["wave_height_m"], 0.5)
 
+    def test_snapshot_uses_manifest_retrieved_at_separately_from_file_mtime(self):
+        payload = {"Success": True, "Records": {"SeaSurfaceObs": {"Location": [{
+            "Station": {"StationID": "46714D"},
+            "StationObsTimes": {"StationObsTime": [{"DateTime": "2026-12-01T00:00:00+08:00",
+                "WeatherElements": {"WaveHeight": "0.5"}}]},
+        }]}}}
+        retrieved_at = "2026-12-01T01:23:45+08:00"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "marine_46714d.json").write_text(json.dumps(payload), encoding="utf-8")
+            (root / "deployment_manifest.json").write_text(json.dumps({
+                "schema_version": 1,
+                "datasets": {"marine": {"retrieved_at": retrieved_at}},
+            }), encoding="utf-8")
+            result = data_mode.load_snapshot("marine", root=root)
+
+        self.assertEqual(result["snapshot_retrieved_at"], retrieved_at)
+        self.assertEqual(result["snapshot_time_source"], "manifest.retrieved_at")
+        self.assertIsNotNone(result["snapshot_file_modified_at"])
+        self.assertEqual(result["snapshot_file_time"], result["snapshot_file_modified_at"])
+
+    def test_snapshot_without_manifest_does_not_call_file_mtime_retrieval_time(self):
+        payload = {"Success": True, "Records": {"SeaSurfaceObs": {"Location": [{
+            "Station": {"StationID": "46714D"},
+            "StationObsTimes": {"StationObsTime": [{"DateTime": "2026-12-01T00:00:00+08:00",
+                "WeatherElements": {"WaveHeight": "0.5"}}]},
+        }]}}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "marine_46714d.json").write_text(json.dumps(payload), encoding="utf-8")
+            result = data_mode.load_snapshot("marine", root=root)
+
+        self.assertIsNone(result["snapshot_retrieved_at"])
+        self.assertEqual(result["snapshot_time_source"], "file_mtime_only")
+        self.assertIsNotNone(result["snapshot_file_modified_at"])
+
     def test_live_mode_rejects_unknown_mode(self):
         with self.assertRaises(ValueError):
             data_mode.get_dataset("other", "marine")

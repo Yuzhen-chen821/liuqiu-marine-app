@@ -1,4 +1,5 @@
 """TDX Wave Watch service tests; payloads are parser fixtures, not live data."""
+import gzip
 import io
 import threading
 import time
@@ -40,6 +41,54 @@ class WaveWatchServiceTests(unittest.TestCase):
 
     def parsed_fixture(self):
         return wave_api.parse_archive(make_archive())
+
+    def _mock_http_response(self, body, content_encoding=None):
+        response = mock.MagicMock()
+        response.status = 200
+        response.headers = ({"Content-Encoding": content_encoding} if content_encoding else {})
+        response.read.return_value = body
+        response.__enter__.return_value = response
+        return response
+
+    def test_formal_http_path_requests_and_decodes_gzip_once(self):
+        archive = make_archive()
+        response = self._mock_http_response(gzip.compress(archive), "gzip")
+        with mock.patch.dict("os.environ", {"TDX_WAVE_WATCH_URL": wave_api.API_URL_DEFAULT}), \
+                mock.patch.object(wave_api.urllib.request, "urlopen", return_value=response) as urlopen:
+            decoded = wave_api._request_archive("test-token")
+
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.get_header("Accept-encoding"), "gzip")
+        self.assertEqual(decoded, archive)
+        self.assertTrue(decoded.startswith(b"PK"))
+
+    def test_formal_http_path_keeps_uncompressed_zip_when_gzip_header_was_predecoded(self):
+        # Simulates a client layer that already removed HTTP gzip but kept the header.
+        archive = make_archive()
+        response = self._mock_http_response(archive, "gzip")
+        with mock.patch.dict("os.environ", {"TDX_WAVE_WATCH_URL": wave_api.API_URL_DEFAULT}), \
+                mock.patch.object(wave_api.urllib.request, "urlopen", return_value=response):
+            decoded = wave_api._request_archive("test-token")
+
+        self.assertEqual(decoded, archive)
+
+    def test_formal_http_path_keeps_uncompressed_zip_without_encoding_header(self):
+        archive = make_archive()
+        response = self._mock_http_response(archive)
+        with mock.patch.dict("os.environ", {"TDX_WAVE_WATCH_URL": wave_api.API_URL_DEFAULT}), \
+                mock.patch.object(wave_api.urllib.request, "urlopen", return_value=response):
+            decoded = wave_api._request_archive("test-token")
+
+        self.assertEqual(decoded, archive)
+
+    def test_http_gzip_decoder_rejects_double_gzip(self):
+        nested = gzip.compress(gzip.compress(make_archive()))
+        with self.assertRaisesRegex(RuntimeError, "多層 gzip"):
+            wave_api.decode_http_body(nested, "gzip")
+
+    def test_http_gzip_decoder_rejects_corrupt_gzip(self):
+        with self.assertRaisesRegex(RuntimeError, "gzip 解碼失敗"):
+            wave_api.decode_http_body(b"\x1f\x8bnot-a-valid-stream", "gzip")
 
     def test_zip_kmz_kml_to_geojson_and_monitoring_attributes(self):
         data = self.parsed_fixture()

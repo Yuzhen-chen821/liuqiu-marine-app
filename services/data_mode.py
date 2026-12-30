@@ -65,8 +65,24 @@ def _snapshot_path(dataset: str, root: Path) -> Path | None:
 
 
 def _captured_at(path: Path) -> str:
-    # 這是本機檔案時間，不宣稱為 API 擷取時間。
+    # 這是本機檔案修改時間，不宣稱為 API 擷取時間。
     return datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(timespec="seconds")
+
+
+def _manifest_retrieved_at(dataset: str, root: Path) -> str | None:
+    """讀取部署 manifest 的來源擷取時間；無效或本機原始檔不提供時回傳 None。"""
+    manifest_path = root / "deployment_manifest.json"
+    if not manifest_path.is_file():
+        return None
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        value = manifest.get("datasets", {}).get(dataset, {}).get("retrieved_at")
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (OSError, AttributeError, TypeError, ValueError, json.JSONDecodeError):
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return str(value).strip()
 
 
 def _unavailable(dataset: str, root: Path) -> dict:
@@ -76,6 +92,9 @@ def _unavailable(dataset: str, root: Path) -> dict:
         "snapshot_available": False,
         "snapshot_source_file": None,
         "snapshot_file_time": None,
+        "snapshot_retrieved_at": None,
+        "snapshot_file_modified_at": None,
+        "snapshot_time_source": None,
         "last_successful_fetch_at": None,
         "stale": False,
         "from_cache": True,
@@ -85,13 +104,20 @@ def _unavailable(dataset: str, root: Path) -> dict:
     }
 
 
-def _wrap(dataset: str, data: dict, path: Path) -> dict:
+def _wrap(dataset: str, data: dict, path: Path, root: Path) -> dict:
+    retrieved_at = _manifest_retrieved_at(dataset, root)
+    file_modified_at = _captured_at(path)
     return {
         "data": data,
         "mode": SNAPSHOT_MODE,
         "snapshot_available": True,
         "snapshot_source_file": path.name,
-        "snapshot_file_time": _captured_at(path),
+        # Keep snapshot_file_time as a compatibility alias for older callers;
+        # new display code uses the explicitly named fields below.
+        "snapshot_file_time": file_modified_at,
+        "snapshot_retrieved_at": retrieved_at,
+        "snapshot_file_modified_at": file_modified_at,
+        "snapshot_time_source": "manifest.retrieved_at" if retrieved_at else "file_mtime_only",
         "last_successful_fetch_at": None,
         "stale": False,
         "from_cache": True,
@@ -110,7 +136,7 @@ def _load_snapshot_cached(dataset: str, root_text: str) -> dict:
         if path is None:
             return _unavailable(dataset, root)
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
-        return _wrap(dataset, marine_api.parse_response(payload), path)
+        return _wrap(dataset, marine_api.parse_response(payload), path, root)
     if dataset == "tide":
         path = _snapshot_path(dataset, root)
         if path is None:
@@ -120,13 +146,13 @@ def _load_snapshot_cached(dataset: str, root_text: str) -> dict:
         # LocationId 已在官方查詢及既有驗證中確認；補正快照字串編碼異常。
         if data.get("location_id") == tide_api.LOCATION_ID:
             data["location_name"] = tide_api.LOCATION_NAME
-        return _wrap(dataset, data, path)
+        return _wrap(dataset, data, path, root)
     if dataset == "wave_watch":
         path = _snapshot_path(dataset, root)
         if path is None:
             return _unavailable(dataset, root)
         data = wave_watch_api.parse_archive(path.read_bytes())
-        return _wrap(dataset, data, path)
+        return _wrap(dataset, data, path, root)
     raise ValueError(f"未知資料集：{dataset}")
 
 

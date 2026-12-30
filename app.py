@@ -71,6 +71,17 @@ def event_time(value):
     return datetime.fromisoformat(value).astimezone(ZoneInfo("Asia/Taipei")).strftime("%Y/%m/%d %H:%M:%S")
 
 
+def snapshot_capture_display(snapshot):
+    """顯示來源擷取時間；沒有 manifest 時把檔案 mtime 明確標成非擷取時間。"""
+    retrieved_at = snapshot.get("snapshot_retrieved_at")
+    if retrieved_at:
+        return f"{event_time(retrieved_at)}（部署 manifest retrieved_at）"
+    modified_at = snapshot.get("snapshot_file_modified_at")
+    if modified_at:
+        return f"未提供（檔案修改時間 {event_time(modified_at)}；不是來源擷取時間）"
+    return "未提供"
+
+
 def event_height(event):
     if not event or event.get("height_cm") is None:
         return "暫無資料"
@@ -447,9 +458,14 @@ def WaveWatchTab(snapshot, refresh_wave_watch, data_mode):
             ("TDX KML 座標（經度、緯度）", f"{monitoring.get('longitude')}, {monitoring.get('latitude')}"),
             ("CWA 對照站碼", escape(monitoring.get("station_code") or "未能對照")),
             ("原始監測更新時間（保留原文）", escape(monitoring.get("raw_update_time") or "未提供")),
-            ("快照檔案時間" if data_mode == SNAPSHOT_MODE else "API 最後成功擷取時間",
-             event_time(snapshot.get("snapshot_file_time") if data_mode == SNAPSHOT_MODE else snapshot.get("last_successful_fetch_at"))),
         ]
+        if data_mode == SNAPSHOT_MODE:
+            rows.extend([
+                ("來源擷取時間", snapshot_capture_display(snapshot)),
+                ("檔案修改時間（非來源擷取時間）", event_time(snapshot.get("snapshot_file_modified_at"))),
+            ])
+        else:
+            rows.append(("API 最後成功擷取時間", event_time(snapshot.get("last_successful_fetch_at"))))
         rows_html = "<div class='table-wrap'><table class='event-table key-value-table'><tbody>" + "".join(
             f"<tr><th>{escape(label)}</th><td>{value}</td></tr>" for label, value in rows
         ) + "</tbody></table></div>"
@@ -1004,12 +1020,15 @@ def Page():
                 tide_range = (f"{event_time(tide_events[0].get('datetime'))} 至 {event_time(tide_events[-1].get('datetime'))}"
                               if tide_events else "未取得")
                 wave_update = escape(wave_data.get("raw_update_time") or "未提供") if wave_data else "未取得"
+                marine_capture = snapshot_capture_display(marine_snapshot)
+                tide_capture = snapshot_capture_display(tide_snapshot)
+                wave_capture = snapshot_capture_display(wave_snapshot)
                 solara.Warning("目前為快照模式：資料非即時；不會呼叫 CWA 海象／潮汐 API、TDX 長浪 API 或 TDX Token API。")
                 solara.Markdown(
-                    f"海象原始觀測：{marine_observed}（中央氣象署 O-B0075-001）；"
-                    f"琉球潮汐預報事件：{tide_range}（中央氣象署 F-A0021-001）；"
-                    f"長浪原始更新時間：{wave_update}（TDX Wave Watch）。"
-                    "快照目前只讀本機既有檔案；授權再散布尚未確認，部署映像與 Git 不包含這些檔案。"
+                    f"海象觀測時間：{marine_observed}（中央氣象署 O-B0075-001）；來源擷取時間：{marine_capture}。  \n"
+                    f"琉球潮汐預報有效時間：{tide_range}（中央氣象署 F-A0021-001）；來源擷取時間：{tide_capture}。  \n"
+                    f"長浪原始更新時間：{wave_update}（TDX Wave Watch）；來源擷取時間：{wave_capture}。  \n"
+                    "檔案修改時間只代表檔案系統資訊，不代表 API 擷取時間；固定快照不是即時資料。"
                 )
             else:
                 solara.Info("目前為即時模式；進入各即時資料頁時才檢查既有共用 TTL 快取。歷史頁及景點選取不觸發 API；無背景輪詢。")

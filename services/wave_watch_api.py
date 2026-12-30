@@ -1,6 +1,7 @@
 """TDX Wave Watch ZIP/KMZ/KML 服務、解析與程序共用快取。"""
 from __future__ import annotations
 
+import gzip
 import html
 import io
 import json
@@ -13,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
@@ -606,13 +608,50 @@ def _validate_api_url(url):
     return url
 
 
+def decode_http_body(raw: bytes, content_encoding: str | None = None) -> bytes:
+    """解碼 Wave Watch HTTP body；已是 ZIP 時不重複解壓縮。"""
+    if not isinstance(raw, (bytes, bytearray)):
+        raise TypeError("Wave Watch HTTP body 必須是 bytes")
+    body = bytes(raw)
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise RuntimeError("Wave Watch HTTP 回應超過大小限制")
+
+    encoding = (content_encoding or "identity").strip().lower()
+    if "," in encoding:
+        raise RuntimeError("Wave Watch 暫不支援多層 HTTP Content-Encoding")
+    zip_signatures = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
+    is_zip = body.startswith(zip_signatures)
+    is_gzip = body.startswith(b"\x1f\x8b")
+
+    # 有些 HTTP client 會先解 gzip，但仍保留原始 Content-Encoding header。
+    # ZIP magic 表示 body 已可交給既有 ZIP parser，不能再次解壓。
+    if is_zip:
+        return body
+    if encoding in {"gzip", "x-gzip"} or (encoding in {"", "identity"} and is_gzip):
+        if not is_gzip:
+            raise RuntimeError("Wave Watch 標示 gzip，但 body 不是 gzip 格式")
+        try:
+            with gzip.GzipFile(fileobj=io.BytesIO(body), mode="rb") as stream:
+                decoded = stream.read(MAX_RESPONSE_BYTES + 1)
+        except (OSError, EOFError, zlib.error) as exc:
+            raise RuntimeError("Wave Watch HTTP gzip 解碼失敗") from exc
+        if len(decoded) > MAX_RESPONSE_BYTES:
+            raise RuntimeError("Wave Watch gzip 解壓後超過大小限制")
+        if decoded.startswith(b"\x1f\x8b"):
+            raise RuntimeError("Wave Watch 回應含多層 gzip；拒絕重複解壓")
+        return decoded
+    if encoding in {"", "identity"}:
+        return body
+    raise RuntimeError(f"不支援的 Wave Watch HTTP Content-Encoding：{encoding}")
+
+
 def _request_archive(token):
     url = os.environ.get("TDX_WAVE_WATCH_URL")
     if not url:
         raise RuntimeError("尚未設定 TDX_WAVE_WATCH_URL")
     request = urllib.request.Request(
         _validate_api_url(url),
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/octet-stream"},
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/octet-stream", "Accept-Encoding": "gzip"},
         method="GET",
     )
     _counts["api_request_attempts"] += 1
@@ -624,7 +663,7 @@ def _request_archive(token):
             raw = response.read(MAX_RESPONSE_BYTES + 1)
             if len(raw) > MAX_RESPONSE_BYTES:
                 raise RuntimeError("Wave Watch 回應超過大小限制")
-            return raw
+            return decode_http_body(raw, response.headers.get("Content-Encoding"))
     except urllib.error.HTTPError as exc:
         _counts["api_http_responses"] += 1
         raise RuntimeError(f"Wave Watch HTTP {exc.code}") from None

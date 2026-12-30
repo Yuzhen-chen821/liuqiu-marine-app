@@ -1,6 +1,6 @@
 # 小琉球海象與海岸遊憩安全監控平台
 
-目前工作版本：**V5.5.0 Snapshot 部署本機驗收中**，以已部署的 V5.4.1 為穩定基礎。六個頁面包含即時監測、海岸遊憩地圖、潮汐預報、長浪監測、空間分析及歷史海象分析。本專案使用 Python 3.12、Solara、Leafmap（ipyleaflet 後端）與 DuckDB。平台展示官方觀測、預報及空間分析結果，不提供安全分級或下水建議。
+目前工作版本：**V5.5.1 最終規格修正本機驗收中**，以 V5.5.0（commit `d770016`）為基礎。六個頁面包含即時監測、海岸遊憩地圖、潮汐預報、長浪監測、空間分析及歷史海象分析。本專案使用 Python 3.12、Solara、Leafmap（ipyleaflet 後端）與 DuckDB。平台展示官方觀測、預報及空間分析結果，不提供安全分級或下水建議。
 
 ## 本機啟動
 
@@ -28,7 +28,7 @@ $env:MARINE_DATA_MODE = "snapshot"
 - **空間分析**：保留 V3.0 景點至浮標距離排序與 1／2／3 公里累積環域；V3.3 另顯示 2019 行政區面外環代理朝向、CWA 共用快取波浪來向、自訂角度情境及探索性幾何阻隔結果。距離、方位差及幾何相交都不是安全判斷。
 - **歷史海象分析（V4.1）**：唯讀查詢本機 DuckDB 中小琉球浮標 46714D 的 O-B0075-002／O-B0075-001 歷史觀測；可選日期範圍及逐時／每日尺度，呈現欄位完整度、時間完整率、四項時間序列、16 方位波向／風向玫瑰圖、每日統計與分頁原始紀錄。此頁只查本機資料庫，日期、尺度變更不呼叫 API；缺值不補 0、不插值。
 
-V4.0 歷史資料庫位置為 `data/processed/marine_history/marine_history.duckdb`，歷史頁以獨立唯讀連線存取，程序內快取已選日期結果。原始歷史 ZIP 與 DuckDB 檔由 `.gitignore` 排除；資料檔不隨程式部署或提交。正式部署前須由維運者透過授權來源取得 CWA 歷史檔、執行 `scripts/import_marine_history.py` 初始化，再配置持久化儲存。若部署環境沒有資料庫，歷史頁顯示明確提示，其他頁面仍可使用。
+V4.0 當時的歷史資料庫位置為 `data/processed/marine_history/marine_history.duckdb`，歷史頁以唯讀連線存取。該版本的資料庫未納入部署。自 V5.4 起，已核准的精簡歷史 CSV 可由 Docker builder 離線建立 DuckDB；V5.5.0 也將三種核准快照納入相同 builder 流程。部署結果位於 `data/processed/`，不提交 DuckDB／WAL；若 builder 沒有取得有效核准輸入，歷史頁會提示缺少資料庫，其他頁面仍可使用。
 
 | 資料 | 來源 | 程式快取 |
 |---|---|---|
@@ -95,15 +95,15 @@ V4.3.2 調整六頁響應式版面：手機導覽為兩欄三列、即時海象�
 
 ## V5.2 全站 Live／Snapshot 展示模式
 
-網站預設使用 **快照模式（Snapshot）**。它只離線讀取 `data/processed/deployment_snapshots/` 的標準化部署檔；開發環境沒有部署檔時才讀取 `data/raw/marine/` 既有檔案。Snapshot 不呼叫 CWA 海象／潮汐 API、TDX 資料 API 或 TDX Token API。介面標出觀測／預報／監測時間，並提醒固定資料不是即時資料。V5.5.0 新增三份經資料集授權與來源查核的固定部署輸入，詳見下方 V5.5.0 區段。缺少任何快照時會顯示缺資料狀態，不回退到 Live。
+網站預設使用 **快照模式（Snapshot）**。Render image 由 Docker builder 從 `data/deploy_private/` 中 manifest 核准的輸入建立 `data/processed/deployment_snapshots/`；本機若沒有部署輸出，才會讀取 `data/raw/marine/` 的既有原始快照。Snapshot 不呼叫 CWA 海象／潮汐 API、TDX 資料 API 或 TDX Token API。底圖仍需網路圖磚，因此「離線」指資料 API 離線，不代表整站可在完全斷網時顯示地圖。介面標示觀測／預報／監測時間、來源擷取時間（有 manifest 時）及非即時狀態。缺少快照時顯示缺資料，不回退到 Live。
 
 使用者可手動切到 **即時模式（Live）**。只有進入需要即時資料的頁面時才呼叫該頁資料來源，並使用現有程序共用快取：CWA 海象 TTL 900 秒、CWA 潮汐 TTL 86400 秒、TDX Wave Watch TTL 3600 秒（專案設計值）。景點選擇不觸發資料請求；歷史頁不呼叫即時 API。各頁更新按鈕只更新該資料來源。TDX access token 仍由既有服務依 `expires_in` 共用快取。即時連線仍需在本機 PowerShell 或 Render Dashboard 設定環境變數。
 
 ## V5.3 雲端資料整合準備
 
-部署輸入位於 `data/deploy_private/`，以統一 `deployment_manifest.json` 核准每個資料集。範例 schema 在 `docs/deployment_manifest.example.json`。每個資料集都要記錄來源產品、官方網址、SHA-256、顯名方式及 `license_status`；授權為 pending 時，離線 builder 會停止且不建立該資料的部署輸出。V5.4 的 Git／Docker 白名單目前只放行已確認的 history CSV 與兩份 manifest；其他原始或快照資料仍排除。Docker build 透過 `scripts/build_deployment_snapshots.py --optional` 驗證 manifest 中實際列出的資料集，並沿用 V5.1 CSV→DuckDB 初始化器；此流程不呼叫任何 API。輸出快照採 `data/processed/deployment_snapshots/`，歷史 DB 採 `data/processed/marine_history/marine_history.duckdb`，兩者皆排除 Git 追蹤。Docker image 僅在 builder 驗證及初始化完成後複製必要 runtime 輸出。
+部署輸入位於 `data/deploy_private/`，以 `deployment_manifest.json` 逐資料集核准及驗證來源、授權狀態、取得時間、SHA-256 與顯名資訊。V5.4.0 當時只放行歷史 CSV 與 manifest；V5.5.0 已另外放行核准的海象 JSON、琉球潮汐 JSON、TDX Wave Watch ZIP，並保留原始大型來源檔、DuckDB／WAL、憑證及 `.venv` 排除。Docker build 透過 `scripts/build_deployment_snapshots.py --optional` 離線驗證實際列出的資料集並建立快照與歷史 DuckDB，不呼叫 API；輸出由 runtime image 複製，資料庫本身不提交 Git。
 
-V5.3.0 盤點時，CWA 即時海象 O-B0075-001、潮汐 F-A0021-001 與 TDX Wave_Watch 的產品級再散布適用範圍仍待個別確認。TDX 服務列為免審核提供，不能單獨視為快照再散布授權。缺少 DuckDB 時，歷史頁顯示「歷史海象資料尚未部署，目前沒有可查詢的資料庫」，不暴露伺服器路徑。V5.4 已依資料集 122138 及政府資料開放授權條款第 1 版確認 O-B0075-002 歷史資料的部署依據；其他產品仍各自待查。
+V5.3.0 的歷史盤點曾將 CWA 即時海象 O-B0075-001、潮汐 F-A0021-001 與 TDX Wave_Watch 列為待查。V5.5.0 已另依各產品資料集／TDX 授權說明核對並記錄於部署 manifest；V5.3.0 的待查文字是當時狀態，不代表目前狀態。缺少 DuckDB 時，歷史頁會顯示明確提示，不暴露伺服器路徑。
 
 ## V5.4 歷史海象資料部署
 
@@ -115,13 +115,13 @@ Docker 使用既有 `scripts/build_deployment_snapshots.py` 與 V5.1 CSV→DuckD
 
 在持續有人選用 Live、且每一服務每次 TTL 到期後都再次被使用的條件下，單一 Python 程序的理論呼叫上限約為：CWA 海象 `86400/900 = 96` 次／日（約 2,880 次／30 日）、CWA 潮汐最多 1 次／日（約 30 次／30 日）、TDX Wave Watch `86400/3600 = 24` 次／日（約 720 次／30 日），另加 TDX Token 約 1 次／日（約 30 次／30 日，依 86,400 秒效期與更新緩衝）。總計約 122 次 HTTP 請求／日、3,660 次／30 日。這是「快取到期後仍持續有人觸發」估算；無人切入 Live 時為 0 次。多個服務程序／Render instance 各有自己的程序快取，無法共用上述單程序上限；手動強制更新也可能增加請求。
 
-CWA 官方文件未在查到的開發指南／FAQ 中列出本專案授權碼的固定每日呼叫額度，需以會員後台使用統計及該 API Key 實際方案為準。TDX 通用 Swagger 頁列出部分服務的計次／計量換算，但長浪產品專屬頁未證明 Wave Watch 適用同一點數費率；因此上列 TDX 次數不換算成點數或費用。Wave Watch 已實測回傳 ZIP（內含 KMZ），這是 payload 自身壓縮；既有測試摘要未保存可確認的 HTTP `Content-Encoding` 值，故 HTTP gzip 支援仍未確認。TDX 通用 OData 說明建議 `$select`，但沒有 Wave Watch endpoint schema 證明此 ZIP 產品接受 OData 參數；程式不加入 `$select`。詳見 `reports/final_spec_compliance.md`。
+CWA 官方文件未列出本專題 API Key 的固定每日額度，需以會員後台及實際方案為準。README 的 122 次／日、3,660 次／30 日是單一程序、Live 持續有人觸發時的 HTTP 請求量估算，不是 TDX 點數估算。TDX 通用文件建議 OData `$select` 等參數，但未找到 Wave Watch ZIP 端點接受 `$select` 的產品文件或實測證據，程式不加入也不宣稱支援。V5.5.1 正式 HTTP 路徑會送出 `Accept-Encoding: gzip`，按 `Content-Encoding` 解碼 gzip，並保留未壓縮 ZIP；目前沒有新的真實端點回應標頭，因此只能確認程式支援，不能宣稱 Wave Watch 端點實際回傳 gzip。詳見 `reports/v551_spec_validation.md`。
 
 ## 版本紀錄
 
 - **V5.2.0（本機版）**：以 `MARINE_DATA_MODE` 控制啟動預設值；Snapshot 預設離線展示，Render 可明確設定 Live。Live 僅在進入需要的資料頁時使用既有 TTL；保留六頁與歷史查詢。發行檢查及未驗證項目見 `reports/v52_release_notes.md`、`reports/final_spec_compliance.md`。
 
-## V5.5.0 Snapshot 部署整合（本機驗收中）
+## V5.5.0 Snapshot 部署整合（穩定基線）
 
 V5.5.0 沿用 V5.4.1 的 `services/deployment_snapshots.py`、`services/data_mode.py` 及 Docker builder。固定部署輸入放在 `data/deploy_private/`，透過 `deployment_manifest.json` 逐資料集核對授權狀態、官方來源、取得時間、來源原檔 SHA-256、部署檔 SHA-256 與來源標示。Docker build 階段離線產生部署快照及 DuckDB；不呼叫 API。App 的六個頁面仍使用同一個 `MARINE_DATA_MODE`，缺快照不會回退到 Live。
 
@@ -134,4 +134,10 @@ V5.5.0 沿用 V5.4.1 的 `services/deployment_snapshots.py`、`services/data_mod
 
 快照日期較舊，Snapshot 模式明確標示非即時；建置時間不會代替觀測、預報或原始 KML 更新時間。Live 模式仍按需載入並沿用海象 900 秒、潮汐 86,400 秒及 TDX 3,600 秒程序共用 TTL；在使用者持續觸發、單一程序的理論上限約 122 次請求／日（CWA 海象 96、潮汐最多 1、TDX 資料 24、Token 約 1），30 日約 3,660 次。無人使用 Live 時不呼叫；多 Render instance 各自有程序快取。TDX 3600 秒是專案設計值，不是官方更新承諾。Snapshot 跨六頁不呼叫以上四類 API，底圖圖磚請求不計入資料 API 次數。
 
-每份部署輸入都在 `.gitattributes` 設為 `-text`，禁止 Git 換行轉換。V5.5.0 本機使用暫存 Git index 和 `git checkout-index` 比對工作樹、Git blob 內容、模擬 checkout 的 SHA-256，六個歷史／快照輸入檔均逐位元組一致。完整授權依據、資料統計、測試及尚未完成事項見 `reports/v55_snapshot_deployment_validation.md`。本機 Docker CLI 不可用，Docker image build、Render 部署及瀏覽器畫面尚未實測；本次不 push、不重新部署。
+每份部署輸入都在 `.gitattributes` 設為 `-text`，禁止 Git 換行轉換。V5.5.0 本機使用暫存 Git index 和 `git checkout-index` 比對工作樹、Git blob 與模擬 checkout 的 SHA-256，六個歷史／快照輸入檔逐位元組一致。V5.5.0 的 Docker image build、Render 部署及瀏覽器畫面未實測，詳見 `reports/v55_snapshot_deployment_validation.md`。
+
+## V5.5.1 最終規格修正（本機驗收）
+
+Wave Watch 正式 HTTP client 已支援單層 HTTP gzip 解碼、解壓大小上限、重複解壓防護，並維持直接回傳 ZIP 的相容性。Snapshot 來源擷取時間優先讀部署 manifest 的 `retrieved_at`；manifest 缺少時間時，介面會標示「未提供」，並把本機檔案修改時間另列且明確說明不是來源擷取時間。觀測／預報有效時間、來源擷取時間與檔案修改時間分開呈現。
+
+截至本次本機驗收，Wave Watch 真實端點的 `Content-Encoding` 未重新取得，故端點是否實際回傳 gzip 仍待驗；`$select` 也沒有 Wave Watch 產品級文件或真實測試證據。使用者已回報六大功能頁面及 Live／Snapshot 模式切換於本機瀏覽器驗收正常；本工作階段未自行取得畫面證據。Docker 與 Render Runtime／Build Logs 未重測；測試數量與證據見 `reports/v551_spec_validation.md`。
