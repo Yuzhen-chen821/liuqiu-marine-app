@@ -1,6 +1,6 @@
 # 小琉球海象與海岸遊憩安全監控平台
 
-目前工作版本：**V5.4 歷史資料本機部署驗收中**。六個頁面包含即時監測、海岸遊憩地圖、潮汐預報、長浪監測、空間分析及歷史海象分析。本專案使用 Python 3.12、Solara、Leafmap（ipyleaflet 後端）與 DuckDB。平台展示官方觀測、預報及空間分析結果，不提供安全分級或下水建議。V5.4 驗證紀錄見 `reports/v54_history_deployment_validation.md`。
+目前工作版本：**V5.5.0 Snapshot 部署本機驗收中**，以已部署的 V5.4.1 為穩定基礎。六個頁面包含即時監測、海岸遊憩地圖、潮汐預報、長浪監測、空間分析及歷史海象分析。本專案使用 Python 3.12、Solara、Leafmap（ipyleaflet 後端）與 DuckDB。平台展示官方觀測、預報及空間分析結果，不提供安全分級或下水建議。
 
 ## 本機啟動
 
@@ -95,7 +95,7 @@ V4.3.2 調整六頁響應式版面：手機導覽為兩欄三列、即時海象�
 
 ## V5.2 全站 Live／Snapshot 展示模式
 
-網站現在預設使用 **快照模式（Snapshot）**。它只離線讀取 `data/processed/deployment_snapshots/` 的標準化部署檔；若本機沒有部署檔，開發環境才讀取 `data/raw/marine/` 既有檔案。Snapshot 不呼叫 CWA 海象／潮汐 API、TDX 資料 API 或 TDX Token API。介面會標出浮標觀測時間、潮汐預報事件範圍與 TDX 原始更新時間，並提醒資料不是即時資料。現有三組真實快照再散布授權尚未確認，所以目前未複製至部署快照目錄，也不會進入 Docker image。Render 沒有核准且提供快照時，會顯示缺資料狀態，不會回退到 Live。
+網站預設使用 **快照模式（Snapshot）**。它只離線讀取 `data/processed/deployment_snapshots/` 的標準化部署檔；開發環境沒有部署檔時才讀取 `data/raw/marine/` 既有檔案。Snapshot 不呼叫 CWA 海象／潮汐 API、TDX 資料 API 或 TDX Token API。介面標出觀測／預報／監測時間，並提醒固定資料不是即時資料。V5.5.0 新增三份經資料集授權與來源查核的固定部署輸入，詳見下方 V5.5.0 區段。缺少任何快照時會顯示缺資料狀態，不回退到 Live。
 
 使用者可手動切到 **即時模式（Live）**。只有進入需要即時資料的頁面時才呼叫該頁資料來源，並使用現有程序共用快取：CWA 海象 TTL 900 秒、CWA 潮汐 TTL 86400 秒、TDX Wave Watch TTL 3600 秒（專案設計值）。景點選擇不觸發資料請求；歷史頁不呼叫即時 API。各頁更新按鈕只更新該資料來源。TDX access token 仍由既有服務依 `expires_in` 共用快取。即時連線仍需在本機 PowerShell 或 Render Dashboard 設定環境變數。
 
@@ -120,3 +120,18 @@ CWA 官方文件未在查到的開發指南／FAQ 中列出本專案授權碼的
 ## 版本紀錄
 
 - **V5.2.0（本機版）**：以 `MARINE_DATA_MODE` 控制啟動預設值；Snapshot 預設離線展示，Render 可明確設定 Live。Live 僅在進入需要的資料頁時使用既有 TTL；保留六頁與歷史查詢。發行檢查及未驗證項目見 `reports/v52_release_notes.md`、`reports/final_spec_compliance.md`。
+
+## V5.5.0 Snapshot 部署整合（本機驗收中）
+
+V5.5.0 沿用 V5.4.1 的 `services/deployment_snapshots.py`、`services/data_mode.py` 及 Docker builder。固定部署輸入放在 `data/deploy_private/`，透過 `deployment_manifest.json` 逐資料集核對授權狀態、官方來源、取得時間、來源原檔 SHA-256、部署檔 SHA-256 與來源標示。Docker build 階段離線產生部署快照及 DuckDB；不呼叫 API。App 的六個頁面仍使用同一個 `MARINE_DATA_MODE`，缺快照不會回退到 Live。
+
+| 部署資料 | 官方來源／授權查核 | 固定資料時間與內容 | 檔案大小 |
+|---|---|---|---:|
+| CWA 海象 O-B0075-001 | [政府資料開放平臺 122138](https://data.gov.tw/dataset/122138) 將 48 小時資源連至 O-B0075-001，並列政府資料開放授權條款第 1 版；顯名標示中央氣象署、產品碼及資料集。CWA 平台取用規範另列於 manifest。 | 來源擷取時間 2026-12-24 23:57:01 +08；只保留測站 46714D，49 個原始觀測紀錄；最新觀測 2026-12-24 23:00 +08。 | 29,506 B |
+| CWA 潮汐 F-A0021-001 | [政府資料開放平臺 7038](https://data.gov.tw/dataset/7038) 明列相關產品 F-A0021-001、政府資料開放授權條款第 1 版及每日更新；CWA 平台取用規範另列於 manifest。 | 來源擷取時間 2026-12-25 14:27:35 +08；琉球鄉 LocationId 10013220；114 個滿／乾潮事件，預報範圍 2026-12-25 至 2027-01-25。 | 18,988 B |
+| TDX Wave_Watch | [TDX CWA 服務目錄](https://tdx.transportdata.tw/data-service/cwa) 與 [TDX 平台說明](https://tdx.transportdata.tw/about/tdx)；TDX 說明標準化轉化服務依政府資料開放授權條款第 1 版供應。這項判斷依平台授權說明，不是只依「免審核」。 | 來源擷取時間 2026-12-25 09:07:34 UTC；保留原始 ZIP→KMZ→KML 格式及小琉球浮標圖徵；原 KML 更新文字「12 月 25 日 16:00」未補年份／時區。 | 21,334 B |
+| 歷史 CSV／manifest／DuckDB | V5.4.0 既有 721 筆 CSV 及來源 manifest，沿用其已記錄的 O-B0075-002 授權與來源依據。 | 721 筆唯一觀測、717 筆有效波向，2026-11-27 23:00 至 2026-12-27 23:00 +08。DuckDB 由 Docker build 產生，不提交 DB/WAL。 | CSV 1,106,224 B |
+
+快照日期較舊，Snapshot 模式明確標示非即時；建置時間不會代替觀測、預報或原始 KML 更新時間。Live 模式仍按需載入並沿用海象 900 秒、潮汐 86,400 秒及 TDX 3,600 秒程序共用 TTL；在使用者持續觸發、單一程序的理論上限約 122 次請求／日（CWA 海象 96、潮汐最多 1、TDX 資料 24、Token 約 1），30 日約 3,660 次。無人使用 Live 時不呼叫；多 Render instance 各自有程序快取。TDX 3600 秒是專案設計值，不是官方更新承諾。Snapshot 跨六頁不呼叫以上四類 API，底圖圖磚請求不計入資料 API 次數。
+
+每份部署輸入都在 `.gitattributes` 設為 `-text`，禁止 Git 換行轉換。V5.5.0 本機使用暫存 Git index 和 `git checkout-index` 比對工作樹、Git blob 內容、模擬 checkout 的 SHA-256，六個歷史／快照輸入檔均逐位元組一致。完整授權依據、資料統計、測試及尚未完成事項見 `reports/v55_snapshot_deployment_validation.md`。本機 Docker CLI 不可用，Docker image build、Render 部署及瀏覽器畫面尚未實測；本次不 push、不重新部署。

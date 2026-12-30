@@ -19,6 +19,9 @@ data/deploy_private/*
 !data/deploy_private/deployment_manifest.json
 !data/deploy_private/marine_history.csv
 !data/deploy_private/marine_history_manifest.json
+!data/deploy_private/marine_46714d.json
+!data/deploy_private/tide_liuqiu.json
+!data/deploy_private/wave_watch_liuqiu.zip
 data/processed/deployment_snapshots/
 data/raw/wave_forecast/
 data/raw/coastal_forecast/

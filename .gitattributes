@@ -1,3 +1,6 @@
 data/deploy_private/marine_history.csv -text
 data/deploy_private/marine_history_manifest.json -text
 data/deploy_private/deployment_manifest.json -text
+data/deploy_private/marine_46714d.json -text
+data/deploy_private/tide_liuqiu.json -text
+data/deploy_private/wave_watch_liuqiu.zip -text

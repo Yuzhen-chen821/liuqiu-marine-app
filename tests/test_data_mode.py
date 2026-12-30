@@ -29,6 +29,31 @@ class DataModeTests(unittest.TestCase):
         wave.assert_not_called()
         token.assert_not_called()
 
+    def test_snapshot_mode_all_six_pages_loads_deployed_data_without_any_api(self):
+        """All six page routes stay offline in Snapshot mode, with no fallback."""
+        loaded = []
+        def snapshot_loader(dataset, root=None, reload=False):
+            loaded.append(dataset)
+            return {"mode": data_mode.SNAPSHOT_MODE, "snapshot_available": True,
+                    "counts": {"api_request_attempts": 0, "token_attempts": 0}}
+        with mock.patch.object(data_mode, "load_snapshot", side_effect=snapshot_loader), \
+             mock.patch.object(data_mode.marine_api, "get_marine_data", side_effect=AssertionError("CWA marine called")) as marine, \
+             mock.patch.object(data_mode.tide_api, "get_tide_data", side_effect=AssertionError("CWA tide called")) as tide_api, \
+             mock.patch.object(data_mode.wave_watch_api, "get_wave_watch_data", side_effect=AssertionError("TDX data called")) as wave_api, \
+             mock.patch.object(data_mode.wave_watch_api, "get_access_token", side_effect=AssertionError("TDX token called")) as token:
+            for tab_index in range(6):
+                result = data_mode.get_page_bundle(data_mode.SNAPSHOT_MODE, tab_index)
+                self.assertEqual(set(result), set(data_mode.datasets_for_tab(tab_index)))
+                self.assertTrue(all(item["mode"] == data_mode.SNAPSHOT_MODE for item in result.values()))
+                self.assertTrue(all(item["snapshot_available"] for item in result.values()))
+                self.assertTrue(all(item["counts"]["api_request_attempts"] == 0 for item in result.values()))
+                self.assertTrue(all(item["counts"]["token_attempts"] == 0 for item in result.values()))
+            self.assertEqual(loaded, [dataset for page in range(6) for dataset in data_mode.datasets_for_tab(page)])
+            marine.assert_not_called()
+            tide_api.assert_not_called()
+            wave_api.assert_not_called()
+            token.assert_not_called()
+
     def test_live_mode_delegates_to_existing_shared_ttl_services(self):
         marine_result = {"data": {"station_id": "46714D"}}
         tide_result = {"data": {"location_id": "10013220"}}

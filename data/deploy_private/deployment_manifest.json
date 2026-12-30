@@ -23,6 +23,59 @@
       "source_manifest_sha256": "6af749776b99840a67e21aadf93ebe9437a06c93b1245b77cd4e67d88abe7d4f",
       "origin_source_file": "O-B0075-002.zip",
       "origin_source_sha256": "bcf236717887d60f0e50908ae59df6877f5c19a761506306fbe636d3951afa41"
+    },
+    "marine": {
+      "filename": "marine_46714d.json",
+      "source_product": "O-B0075-001",
+      "source_url": "https://opendata.cwa.gov.tw/dataset/observation/O-B0075-001",
+      "related_license_urls": [
+        "https://data.gov.tw/dataset/122138",
+        "https://data.gov.tw/license",
+        "https://opendata.cwa.gov.tw/about/rules"
+      ],
+      "license_status": "confirmed",
+      "license_basis": "政府資料開放平臺資料集 122138 明列 O-B0075-001 為 48 小時浮標／潮位站海況監測資源，授權為政府資料開放授權條款第 1 版。條款允許重製、散布與公開傳輸並要求顯名。CWA 產品頁另列氣象資料開放平臺使用規範，作為取用／平台條件一併標示；未見其與資料集 122138 開放授權相衝突的產品級限制。",
+      "attribution": "資料來源：交通部中央氣象署，O-B0075-001「48小時浮標站與潮位站海況監測資料」，小琉球浮標 46714D；來源資料集：政府資料開放平臺 122138，依政府資料開放授權條款第 1 版使用。固定快照，非即時資料。",
+      "retrieved_at": "2026-12-24T23:57:01+08:00",
+      "sha256": "26953774ef36ca0643489b79c5492457602f688a6f381204751d5f44eb80a5ec",
+      "origin_source_file": "20261224_235701/O-B0075-001.json",
+      "origin_source_sha256": "9db6766e54b3f6dcedf95a4b48efc1bb04e42d356d8c7f4126a7ac393188ab0a",
+      "filter": "僅保留 Records.SeaSurfaceObs.Location 中 Station.StationID=46714D；49 筆原觀測紀錄及原始值／時間／缺值不變。"
+    },
+    "tide": {
+      "filename": "tide_liuqiu.json",
+      "source_product": "F-A0021-001",
+      "source_url": "https://opendata.cwa.gov.tw/dataset/forecast/F-A0021-001",
+      "related_license_urls": [
+        "https://data.gov.tw/dataset/7038",
+        "https://data.gov.tw/license",
+        "https://opendata.cwa.gov.tw/about/rules"
+      ],
+      "license_status": "confirmed",
+      "license_basis": "政府資料開放平臺資料集 7038「潮汐預報－未來1個月潮汐預報」明列相關網址 F-A0021-001，授權為政府資料開放授權條款第 1 版、每日更新；該條款允許重製、散布與公開傳輸並要求顯名。CWA 產品頁另列氣象資料開放平臺使用規範，作為取用／平台條件一併標示；未見其與資料集 7038 開放授權相衝突的產品級限制。",
+      "attribution": "資料來源：交通部中央氣象署，F-A0021-001「未來1個月潮汐預報」，屏東縣琉球鄉 LocationId 10013220；來源資料集：政府資料開放平臺 7038，依政府資料開放授權條款第 1 版使用。固定快照，非即時資料。",
+      "retrieved_at": "2026-12-25T14:27:35+08:00",
+      "sha256": "5bfcbe52bb8c52c7345a9f9799f44af8b5279904b16b726ad50e75397dd23db8",
+      "origin_source_file": "20261225_142735/F-A0021-001.json",
+      "origin_source_sha256": "7ccc48d9e0ccbd41ea549db64b5251af2e7f162bfb5071d40bc15b822ad92759",
+      "filter": "保留官方單次查詢 LocationId=10013220 的原始 JSON；解析核對該地點與滿／乾潮事件。"
+    },
+    "wave_watch": {
+      "filename": "wave_watch_liuqiu.zip",
+      "source_product": "TDX Wave_Watch",
+      "source_url": "https://tdx.transportdata.tw/api/cwa/api/v1/MED/product/raster/analysis/Wave_Watch",
+      "related_license_urls": [
+        "https://tdx.transportdata.tw/data-service/cwa",
+        "https://tdx.transportdata.tw/about/tdx"
+      ],
+      "license_status": "confirmed",
+      "license_basis": "TDX 平台說明其轉化處理為標準資料服務後，依國發會政府資料開放授權條款第 1 版對外供應民間加值使用；TDX CWA 服務目錄列出此服務。此授權依據是 TDX 標準化服務條款說明，不是僅依「免審核」推定。",
+      "attribution": "資料來源：交通部 TDX CWA「Wave_Watch」長浪監測服務（來源機關資料由中央氣象署提供）；依國發會政府資料開放授權條款第 1 版使用。固定快照僅保留小琉球浮標圖徵，非即時資料。",
+      "retrieved_at": "2026-12-25T09:07:34.594812+00:00",
+      "sha256": "ad6cd1e5a75f3cc640bc5485b1cf13bdb6e9fbe443168de588db8acbdab46617",
+      "origin_source_file": "tdx_wave_watch_20261225T090734594812Z.zip",
+      "origin_source_sha256": "d6151fec4a1973a813db20f8e198e86193ba69ce95c57441fcbcb91f19167dcd",
+      "filter": "保留原 ZIP→KMZ→KML 結構與原 KML 圖徵內容，只移除非「小琉球浮標」Placemark；圖徵名稱／描述／座標未改。"
     }
   }
 }
